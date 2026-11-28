@@ -86,7 +86,8 @@ export default function CreatePost({onClose, onPublished}) {
         type: a.type === 'video' ? 'video' : 'image',
         fileName: a.fileName ?? undefined,
         mimeType: a.mimeType ?? undefined,
-        file: a.file, // на вебі — File
+        fileSize: a.fileSize ?? undefined,
+        file: a.file,
       }));
       setItems(prev => {
         const seen = new Set(prev.map(i => i.uri));
