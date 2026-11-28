@@ -1,39 +1,227 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
-  ActivityIndicator, Image, ScrollView, StyleSheet, Switch, Text, TextInput,
-  TouchableOpacity, View,
+  ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput,
+  TouchableOpacity, View, useWindowDimensions,
 } from 'react-native';
+import {Ionicons, MaterialCommunityIcons} from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
-import {loadProfile} from '../services/account';
+import {Button} from '../ui';
+import {isVideoUrl} from '../helpers';
+import {loadFeed, loadProfile} from '../services/account';
 import {saveProfile, uploadAvatar} from '../services/profile';
+import Avatar from '../components/Avatar';
 
-function Action({label, onPress, disabled}) {
-  return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      onPress={onPress}
-      disabled={disabled}
-      style={[styles.button, disabled && styles.disabled]}>
-      <Text style={styles.buttonText}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
+const GAP = 2;
+const HIGHLIGHTS = 3;
 
-function Field({label, ...props}) {
+function Stat({value, label}) {
   return (
-    <View style={styles.field}>
-      <Text style={styles.text}>{label}</Text>
-      <TextInput accessibilityLabel={label} style={styles.input} {...props} />
+    <View style={s.stat}>
+      <Text style={s.statValue}>{value ?? '—'}</Text>
+      <Text style={s.statLabel}>{label}</Text>
     </View>
   );
 }
 
-export default function ProfileScreen({onProfileChange, onLogout}) {
+function Highlight({url, add = false}) {
+  return (
+    <View style={s.highlight}>
+      <View style={[s.highlightCircle, add && s.highlightAdd]}>
+        {add
+          ? <Ionicons name="add" size={28} color={colors.white} />
+          : url
+            ? <Image source={{uri: url}} style={s.highlightImage} />
+            : null}
+      </View>
+      <Text style={s.highlightLabel}>Нове</Text>
+    </View>
+  );
+}
+
+function GridItem({post, size, onPress}) {
+  const media = post.media ?? [];
+  const first = media[0]?.url;
+  const video = first ? isVideoUrl(first) : false;
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel="Відкрити допис"
+      activeOpacity={0.85}
+      onPress={() => onPress?.(post)}
+      style={{width: size, height: size, backgroundColor: 'rgba(255,255,255,0.12)'}}>
+      {first && !video && <Image source={{uri: first}} style={s.fill} resizeMode="cover" />}
+      {video && <View style={[s.fill, s.center]}><Ionicons name="play" size={28} color={colors.white} /></View>}
+      {media.length > 1 && <Ionicons name="copy-outline" size={16} color={colors.white} style={s.multi} />}
+    </TouchableOpacity>
+  );
+}
+
+export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost}) {
+  const insets = useSafeAreaInsets();
+  const {width: winWidth} = useWindowDimensions();
+  const width = Math.min(winWidth, 430);
+  const cell = Math.floor((width - GAP * 2) / 3);
+  const [user, setUser] = useState(null);
+  const [posts, setPosts] = useState(null); // null: ще вантажиться
+  const [mode, setMode] = useState('view'); // view | edit
+  const [menu, setMenu] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const alive = useRef(true);
+
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const profile = await loadProfile();
+      if (!alive.current) return;
+      setUser(profile);
+      onProfileChange(profile);
+    } catch (failure) {
+      if (alive.current) setError(failure.message || 'Не вдалося завантажити профіль.');
+    } finally {
+      if (alive.current) setLoading(false);
+    }
+  }
+
+  // ПРИПУЩЕННЯ: окремого ендпоінта дописів користувача поки немає, тому беремо свої дописи
+  // з першої сторінки стрічки. Коли він з'явиться, змініть лише цю функцію.
+  async function loadPosts() {
+    try {
+      const page = await loadFeed(null, 30);
+      if (alive.current) setPosts((page.items ?? []).filter(post => post.isMine));
+    } catch {
+      if (alive.current) setPosts([]);
+    }
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    load();
+    loadPosts();
+    return () => { alive.current = false; };
+  }, []);
+
+  function applyUser(updated) {
+    const merged = {...user, ...updated};
+    setUser(merged);
+    onProfileChange(merged);
+  }
+
+  if (mode === 'edit' && user) {
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle="light-content" />
+        <EditProfile
+          user={user}
+          onBack={() => setMode('view')}
+          onSaved={applyUser}
+        />
+      </View>
+    );
+  }
+
+  const imageThumbs = (posts ?? [])
+    .map(post => post.media?.[0]?.url)
+    .filter(url => url && !isVideoUrl(url));
+
+  return (
+    <View style={s.root}>
+      <StatusBar barStyle="light-content" />
+      {!user ? (
+        <View style={[s.center, s.state, {paddingTop: insets.top}]}>
+          {loading
+            ? <ActivityIndicator size="large" color={colors.white} />
+            : (
+              <>
+                <Text style={s.stateText}>{error || 'Профіль недоступний.'}</Text>
+                <Button label="Повторити" onPress={load} />
+              </>
+            )}
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{paddingTop: insets.top + 12, paddingBottom: 130}}>
+          <View style={s.top}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Створити" onPress={onCreate} style={s.plusBtn}>
+              <Ionicons name="add" size={24} color={colors.purple} />
+            </TouchableOpacity>
+            <View style={s.nameRow}>
+              <Text numberOfLines={1} style={s.username}>{user.username}</Text>
+              <Ionicons name="chevron-down" size={16} color={colors.white} />
+            </View>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Меню" onPress={() => setMenu(v => !v)} hitSlop={8}>
+              <Ionicons name="menu" size={28} color={colors.white} />
+            </TouchableOpacity>
+          </View>
+          {menu && (
+            <View style={s.menu}>
+              <TouchableOpacity accessibilityRole="button" onPress={onLogout} style={s.menuItem}>
+                <Ionicons name="log-out-outline" size={20} color={colors.ink} />
+                <Text style={s.menuText}>Вийти</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View style={s.head}>
+            <Avatar size={86} photo={user.avatarUrl} ring />
+            <View style={s.stats}>
+              {/* GET /users/me не віддає лічильників: пости рахуємо зі списку нижче, решта поки «—» */}
+              <Stat value={posts === null ? null : posts.length} label="Пости" />
+              <Stat value={null} label="Підписників" />
+              <Stat value={null} label="Підписок" />
+            </View>
+          </View>
+
+          <View style={s.about}>
+            {!!user.displayName && <Text style={s.displayName}>{user.displayName}</Text>}
+            {!!user.bio && <Text style={s.bio}>{user.bio}</Text>}
+            {!!user.websiteUrl && <Text numberOfLines={1} style={s.link}>{user.websiteUrl}</Text>}
+          </View>
+
+          {/* Заглушки «Нове»: в API немає добірок */}
+          <View style={s.highlights}>
+            <Highlight add />
+            {Array.from({length: HIGHLIGHTS}, (_, i) => <Highlight key={i} url={imageThumbs[i]} />)}
+          </View>
+
+          <View style={s.actions}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('edit')} style={s.edit}>
+              <Text style={s.editText}>Змінити профіль</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Поділитися профілем" style={s.share}>
+              <Ionicons name="share-outline" size={20} color={colors.ink} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={s.tabs}>
+            <View style={[s.tab, s.tabActive]}><Ionicons name="grid-outline" size={22} color={colors.white} /></View>
+            <View style={s.tab}><MaterialCommunityIcons name="play-box-outline" size={24} color="rgba(255,255,255,0.55)" /></View>
+            <View style={s.tab}><Ionicons name="repeat" size={24} color="rgba(255,255,255,0.55)" /></View>
+          </View>
+
+          {posts === null && <ActivityIndicator color={colors.white} style={{marginTop: 24}} />}
+          {posts !== null && posts.length === 0 && (
+            <Text style={s.empty}>Дописів ще немає. Натисніть «+» і опублікуйте перший.</Text>
+          )}
+          {posts !== null && posts.length > 0 && (
+            <View style={s.grid}>
+              {posts.map(post => <GridItem key={post.id} post={post} size={cell} onPress={onOpenPost} />)}
+            </View>
+          )}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+function EditProfile({user, onBack, onSaved}) {
   const insets = useSafeAreaInsets();
   const active = useRef(false);
-  const [draft, setDraft] = useState(null);
+  const [draft, setDraft] = useState({...user, bio: user.bio ?? '', websiteUrl: user.websiteUrl ?? ''});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
@@ -54,29 +242,12 @@ export default function ProfileScreen({onProfileChange, onLogout}) {
     }
   }
 
-  function applyProfile(profile) {
-    setDraft({...profile, bio: profile.bio ?? '', websiteUrl: profile.websiteUrl ?? ''});
-    onProfileChange(profile);
-  }
-
-  function load() {
-    return run(async () => applyProfile(await loadProfile()));
-  }
-
-  useEffect(() => { load(); }, []);
-
-  function changeField(name, value) {
+  function change(name, value) {
     setSaved('');
     setDraft(previous => ({...previous, [name]: value}));
   }
 
-  function field(name) {
-    return {
-      value: draft[name],
-      editable: !busy,
-      onChangeText: value => changeField(name, value),
-    };
-  }
+  const input = name => ({value: draft[name], editable: !busy, onChangeText: value => change(name, value)});
 
   function selectAvatar() {
     return run(async () => {
@@ -84,14 +255,16 @@ export default function ProfileScreen({onProfileChange, onLogout}) {
       if (selection.canceled) return;
       const updated = await uploadAvatar(selection.assets[0]);
       setDraft(previous => ({...previous, avatarUrl: updated.avatarUrl}));
-      onProfileChange(updated);
+      onSaved(updated);
       setSaved('Аватар збережено.');
     });
   }
 
   function save() {
     return run(async () => {
-      applyProfile(await saveProfile(draft));
+      const updated = await saveProfile(draft);
+      setDraft({...updated, bio: updated.bio ?? '', websiteUrl: updated.websiteUrl ?? ''});
+      onSaved(updated);
       setSaved('Профіль збережено.');
     });
   }
@@ -99,60 +272,111 @@ export default function ProfileScreen({onProfileChange, onLogout}) {
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.panel, {paddingTop: insets.top + 24}]}>
-      <Text style={styles.title}>Профіль</Text>
-      {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      {busy && <ActivityIndicator color={colors.purple} />}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[s.editPanel, {paddingTop: insets.top + 12}]}>
+      <View style={s.editHeader}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Назад" onPress={onBack} disabled={busy} style={s.back}>
+          <Ionicons name="chevron-back" size={18} color={colors.purple} />
+        </TouchableOpacity>
+        <Text style={s.editTitle}>Змінити профіль</Text>
+        <View style={{width: 28}} />
+      </View>
 
-      {draft ? (
-        <>
-          {!!draft.avatarUrl && (
-            <Image
-              source={{uri: draft.avatarUrl}}
-              style={styles.avatar}
-              accessibilityLabel="Аватар профілю"
-            />
-          )}
-          <Action
-            label={draft.avatarUrl ? 'Замінити аватар' : 'Додати аватар'}
-            onPress={selectAvatar}
-            disabled={busy}
-          />
-          <Field label="Ім’я користувача" autoCapitalize="none" {...field('username')} />
-          <Field label="Ім’я профілю" {...field('displayName')} />
-          <Field label="Про себе" multiline {...field('bio')} />
-          <Field label="Вебсайт" autoCapitalize="none" keyboardType="url" {...field('websiteUrl')} />
-          <View style={styles.row}>
-            <Text style={styles.text}>Приватний профіль</Text>
-            <Switch
-              accessibilityLabel="Приватний профіль"
-              value={draft.isPrivate}
-              disabled={busy}
-              onValueChange={value => changeField('isPrivate', value)}
-            />
-          </View>
-          <Action label="Зберегти профіль" onPress={save} disabled={busy} />
-          {!!saved && <Text accessibilityLiveRegion="polite" style={styles.text}>{saved}</Text>}
-        </>
-      ) : (
-        !busy && <Action label="Завантажити профіль" onPress={load} />
-      )}
+      <View style={s.editAvatar}>
+        <Avatar size={96} photo={draft.avatarUrl} />
+        <TouchableOpacity accessibilityRole="button" onPress={selectAvatar} disabled={busy} hitSlop={8}>
+          <Text style={s.link}>{draft.avatarUrl ? 'Замінити фото' : 'Додати фото'}</Text>
+        </TouchableOpacity>
+      </View>
 
-      <Action label="Вийти" onPress={onLogout} disabled={busy} />
+      <Label text="Ім’я користувача"><TextInput accessibilityLabel="Ім’я користувача" autoCapitalize="none" style={s.input} {...input('username')} /></Label>
+      <Label text="Ім’я профілю"><TextInput accessibilityLabel="Ім’я профілю" style={s.input} {...input('displayName')} /></Label>
+      <Label text="Про себе"><TextInput accessibilityLabel="Про себе" multiline style={[s.input, s.multiline]} {...input('bio')} /></Label>
+      <Label text="Вебсайт"><TextInput accessibilityLabel="Вебсайт" autoCapitalize="none" keyboardType="url" style={s.input} {...input('websiteUrl')} /></Label>
+
+      <View style={s.privateRow}>
+        <Text style={s.label}>Приватний профіль</Text>
+        <Switch
+          accessibilityLabel="Приватний профіль"
+          value={!!draft.isPrivate}
+          disabled={busy}
+          trackColor={{true: colors.lime, false: 'rgba(255,255,255,0.3)'}}
+          onValueChange={value => change('isPrivate', value)}
+        />
+      </View>
+
+      {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+      {!error && !!saved && <Text accessibilityLiveRegion="polite" style={s.saved}>{saved}</Text>}
+      {busy && <ActivityIndicator color={colors.white} />}
+      <Button label="Зберегти профіль" onPress={save} disabled={busy} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  panel: {paddingHorizontal: 20, paddingBottom: 130, gap: 12},
-  title: {fontSize: 24, fontWeight: '700', color: colors.ink},
-  text: {color: colors.ink},
-  button: {alignSelf: 'flex-start', backgroundColor: colors.purple, padding: 10, borderRadius: 10},
-  buttonText: {color: colors.white, fontWeight: '600'},
-  disabled: {opacity: 0.55},
-  error: {color: '#A62039'},
-  field: {gap: 4},
-  input: {backgroundColor: colors.white, color: colors.ink, borderRadius: 8, padding: 10, minHeight: 42},
-  row: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
-  avatar: {width: 96, height: 96, borderRadius: 48},
+function Label({text, children}) {
+  return (
+    <View style={{gap: 6}}>
+      <Text style={s.label}>{text}</Text>
+      {children}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  root: {flex: 1, backgroundColor: colors.purple},
+  fill: {...StyleSheet.absoluteFillObject},
+  center: {alignItems: 'center', justifyContent: 'center'},
+  state: {flex: 1, gap: 16, paddingHorizontal: 24},
+  stateText: {fontSize: 14, color: colors.white, textAlign: 'center'},
+
+  top: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, height: 40},
+  plusBtn: {width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center'},
+  nameRow: {flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, paddingHorizontal: 12},
+  username: {fontSize: 16, fontWeight: '600', color: colors.white},
+  menu: {alignSelf: 'flex-end', marginRight: 20, marginTop: 4, backgroundColor: colors.white, borderRadius: 8, paddingHorizontal: 12},
+  menuItem: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12},
+  menuText: {fontSize: 14, color: colors.ink},
+
+  head: {flexDirection: 'row', alignItems: 'center', gap: 20, paddingHorizontal: 20, marginTop: 16},
+  stats: {flex: 1, flexDirection: 'row', justifyContent: 'space-around'},
+  stat: {alignItems: 'center', gap: 2},
+  statValue: {fontSize: 16, fontWeight: '700', color: colors.white},
+  statLabel: {fontSize: 12, color: colors.white},
+
+  about: {paddingHorizontal: 20, marginTop: 12, gap: 2},
+  displayName: {fontSize: 14, fontWeight: '700', color: colors.white},
+  bio: {fontSize: 12, color: colors.white},
+  link: {fontSize: 12, color: '#C9B8FF'},
+
+  highlights: {flexDirection: 'row', gap: 16, paddingHorizontal: 20, marginTop: 16},
+  highlight: {alignItems: 'center', gap: 4},
+  highlightCircle: {width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: colors.white, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
+  highlightAdd: {borderColor: 'rgba(255,255,255,0.7)', backgroundColor: 'transparent'},
+  highlightImage: {width: '100%', height: '100%'},
+  highlightLabel: {fontSize: 12, color: colors.white},
+
+  actions: {flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginTop: 16},
+  edit: {flex: 1, height: 36, borderRadius: 8, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
+  editText: {fontSize: 14, fontWeight: '500', color: colors.ink},
+  share: {width: 36, height: 36, borderRadius: 8, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
+
+  tabs: {flexDirection: 'row', marginTop: 16, marginBottom: GAP},
+  tab: {flex: 1, alignItems: 'center', paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: 'transparent'},
+  tabActive: {borderBottomColor: colors.lime},
+
+  grid: {flexDirection: 'row', flexWrap: 'wrap', gap: GAP},
+  multi: {position: 'absolute', top: 6, right: 6},
+  empty: {fontSize: 14, color: colors.white, textAlign: 'center', paddingHorizontal: 32, paddingTop: 32},
+
+  editPanel: {paddingHorizontal: 20, paddingBottom: 130, gap: 16},
+  editHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  editTitle: {fontSize: 16, fontWeight: '700', color: colors.white},
+  back: {width: 28, height: 28, borderRadius: 14, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center'},
+  editAvatar: {alignItems: 'center', gap: 8},
+  label: {fontSize: 14, color: colors.white},
+  input: {backgroundColor: colors.white, color: colors.ink, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, fontSize: 14},
+  multiline: {minHeight: 72, textAlignVertical: 'top'},
+  privateRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  error: {fontSize: 13, color: colors.error},
+  saved: {fontSize: 13, color: colors.lime},
 });

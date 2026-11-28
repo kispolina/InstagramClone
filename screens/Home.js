@@ -48,11 +48,17 @@ export default function Home({profile: initialProfile, onLogout}) {
 
   return (
     <View style={h.root}>
-      {/* Стрічка лишається змонтованою, щоб не губити дані й позицію прокрутки при зміні вкладки */}
       <View style={{flex: 1, display: tab === 'home' ? 'flex' : 'none'}}>
         <Feed profile={profile} onOpenPost={setOpenPost} version={feedVersion} />
       </View>
-      {tab === 'profile' && <ProfileScreen onProfileChange={updateProfile} onLogout={onLogout} />}
+      {tab === 'profile' && (
+        <ProfileScreen
+          onProfileChange={updateProfile}
+          onLogout={onLogout}
+          onCreate={() => setSheet(true)}
+          onOpenPost={setOpenPost}
+        />
+      )}
       {tab !== 'home' && tab !== 'profile' && (
         <View style={[h.soon, {paddingTop: insets.top}]}><Text style={h.soonText}>Цей розділ ще в розробці</Text></View>
       )}
@@ -73,14 +79,14 @@ function Feed({profile, onOpenPost, version}) {
   const insets = useSafeAreaInsets();
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState(null);
-  const [status, setStatus] = useState('loading'); // loading | ready | error
+  const [status, setStatus] = useState('loading'); 
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');        // помилка оновлення, коли стрічка вже показана
+  const [notice, setNotice] = useState('');       
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState('');
-  const busy = useRef(false);        // один запит за раз
-  const generation = useRef(0);      // застарілі відповіді (після оновлення) ігноруємо
+  const busy = useRef(false);       
+  const generation = useRef(0);      
 
   const loadFirst = useCallback(async (pull = false) => {
     const gen = ++generation.current;
@@ -300,16 +306,16 @@ function TabBar({tab, onChange, photo}) {
   );
 }
 
-function Profile({profile, onLogout}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[h.profile, {paddingTop: insets.top + 48}]}>
-      <Avatar size={120} photo={profile.photo} />
-      <Text style={h.profileName}>@{profile.nickname}</Text>
-      <TouchableOpacity accessibilityRole="button" onPress={onLogout} style={h.logout}><Text style={h.logoutText}>Вийти</Text></TouchableOpacity>
-    </View>
-  );
-}
+// function Profile({profile, onLogout}) {
+//   const insets = useSafeAreaInsets();
+//   return (
+//     <View style={[h.profile, {paddingTop: insets.top + 48}]}>
+//       <Avatar size={120} photo={profile.photo} />
+//       <Text style={h.profileName}>@{profile.nickname}</Text>
+//       <TouchableOpacity accessibilityRole="button" onPress={onLogout} style={h.logout}><Text style={h.logoutText}>Вийти</Text></TouchableOpacity>
+//     </View>
+//   );
+// }
 
 const h = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.page},
