@@ -63,3 +63,19 @@ export async function uploadAvatar(asset) {
   const response = await api('/users/me/avatar', {method: 'POST', form});
   return response.data;
 }
+
+export async function loadProfilePosts(username, cursor = null, limit = 20) {
+  const params = new URLSearchParams({limit: String(limit)});
+  if (cursor) params.set('cursor', cursor);
+
+  const path = `/users/${encodeURIComponent(username)}/posts?${params}`;
+  const response = await api(path);
+  return response.data;
+}
+
+export async function changePassword(currentPassword, newPassword) {
+  await api('/users/me/password', {
+    method: 'PUT',
+    body: {currentPassword, newPassword},
+  });
+}
