@@ -9,7 +9,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
 import {Button} from '../ui';
 import {isVideoUrl} from '../helpers';
-import {loadFeed, loadProfile} from '../services/account';
+import {loadProfile, loadUserPosts} from '../services/account';
 import {saveProfile, uploadAvatar} from '../services/profile';
 import Avatar from '../components/Avatar';
 
@@ -58,13 +58,14 @@ function GridItem({post, size, onPress}) {
   );
 }
 
-export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost}) {
+export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost, version = 0}) {
   const insets = useSafeAreaInsets();
   const {width: winWidth} = useWindowDimensions();
   const width = Math.min(winWidth, 430);
   const cell = Math.floor((width - GAP * 2) / 3);
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState(null); // null: ще вантажиться
+  const [postsError, setPostsError] = useState('');
   const [mode, setMode] = useState('view'); // view | edit
   const [menu, setMenu] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -79,6 +80,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
       if (!alive.current) return;
       setUser(profile);
       onProfileChange(profile);
+      await loadPosts(profile.username);
     } catch (failure) {
       if (alive.current) setError(failure.message || 'Не вдалося завантажити профіль.');
     } finally {
@@ -86,23 +88,33 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     }
   }
 
-  // ПРИПУЩЕННЯ: окремого ендпоінта дописів користувача поки немає, тому беремо свої дописи
-  // з першої сторінки стрічки. Коли він з'явиться, змініть лише цю функцію.
-  async function loadPosts() {
+  async function loadPosts(username = user?.username) {
+    if (!username) return;
+    setPostsError('');
     try {
-      const page = await loadFeed(null, 30);
-      if (alive.current) setPosts((page.items ?? []).filter(post => post.isMine));
-    } catch {
-      if (alive.current) setPosts([]);
+      const page = await loadUserPosts(username, null, 30);
+      if (alive.current) setPosts(page.items ?? []);
+    } catch (failure) {
+      if (alive.current) {
+        setPostsError(failure.message || 'Не вдалося завантажити дописи.');
+        setPosts([]);
+      }
     }
   }
 
   useEffect(() => {
     alive.current = true;
     load();
-    loadPosts();
     return () => { alive.current = false; };
   }, []);
+
+  const initialVersion = useRef(version);
+  useEffect(() => {
+    if (version !== initialVersion.current) {
+      initialVersion.current = version;
+      if (user) loadPosts(user.username);
+    }
+  }, [version, user]);
 
   function applyUser(updated) {
     const merged = {...user, ...updated};
@@ -204,7 +216,12 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
           </View>
 
           {posts === null && <ActivityIndicator color={colors.white} style={{marginTop: 24}} />}
-          {posts !== null && posts.length === 0 && (
+          {!!postsError && (
+            <TouchableOpacity accessibilityRole="button" onPress={() => loadPosts(user.username)}>
+              <Text style={s.empty}>{postsError} Натисніть, щоб повторити.</Text>
+            </TouchableOpacity>
+          )}
+          {posts !== null && posts.length === 0 && !postsError && (
             <Text style={s.empty}>Дописів ще немає. Натисніть «+» і опублікуйте перший.</Text>
           )}
           {posts !== null && posts.length > 0 && (

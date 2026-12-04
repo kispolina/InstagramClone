@@ -46,6 +46,15 @@ export async function loadProfile() {
   return (await api('/users/me')).data;
 }
 
+export async function searchUsers(query, limit = 20) {
+  const params = new URLSearchParams({query: query.trim(), limit: String(limit)});
+  return (await api(`/users/search?${params.toString()}`)).data ?? [];
+}
+
+export async function loadPublicProfile(username) {
+  return (await api(`/users/${encodeURIComponent(username)}`)).data;
+}
+
 // { items: Post[], nextCursor: string | null }
 export async function loadFeed(cursor = null, limit = 10) {
   const params = new URLSearchParams();
@@ -54,13 +63,19 @@ export async function loadFeed(cursor = null, limit = 10) {
   return (await api(`/feed?${params.toString()}`)).data;
 }
 
-// ПРИПУЩЕННЯ: ендпоінт одного допису — GET /posts/{id}. Якщо шлях інший, змініть лише цей рядок.
+export async function loadUserPosts(username, cursor = null, limit = 30) {
+  const params = new URLSearchParams();
+  if (cursor) params.append('cursor', cursor);
+  params.append('limit', String(limit));
+  return (await api(`/users/${encodeURIComponent(username)}/posts?${params.toString()}`)).data;
+}
+
+// GET /posts/{id}
 export async function getPost(id) {
   return (await api(`/posts/${encodeURIComponent(id)}`)).data;
 }
 
-// ПРИПУЩЕННЯ: створення допису — POST /posts, multipart/form-data з полями caption і media (файл
-// повторюється для кожного фото/відео). Якщо в Scalar поля чи шлях інші, змініть лише цю функцію.
+// POST /posts expects multipart/form-data with caption and repeated files fields.
 export async function createPost(caption, media) {
   if (!media.length || media.length > MAX_FILES) {
     throw new Error('Оберіть від 1 до 10 файлів.');

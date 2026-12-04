@@ -3,17 +3,23 @@ import {View, Text, FlatList, Image, TouchableOpacity, StyleSheet} from 'react-n
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer, VideoView} from 'expo-video';
 import {colors} from '../theme';
-import {isVideoUrl} from '../helpers';
+import {fitImageDimensions, isVideoUrl} from '../helpers';
 
 // Карусель фото й відео.
 // interactive=false (стрічка): відео — лише обкладинка з іконкою play, натискання відкриває допис.
 // interactive=true (екран допису): відео відтворюється з вбудованими елементами керування.
 export default function PostMedia({media, width, height, interactive = false, onPress}) {
   const [index, setIndex] = useState(0);
+  const [imageSizes, setImageSizes] = useState({});
   const many = media.length > 1;
+  const activeMedia = media[index];
+  const activeSize = activeMedia && imageSizes[activeMedia.url];
+  const activeLayout = activeSize && !isVideoUrl(activeMedia.url)
+    ? fitImageDimensions(activeSize.width, activeSize.height, width, height)
+    : {width, height};
   return (
     <View>
-      <View style={[s.frame, {width, height}]}>
+      <View style={[s.frame, {width, height: activeLayout.height}]}>
         <FlatList
           data={media}
           horizontal
@@ -27,7 +33,21 @@ export default function PostMedia({media, width, height, interactive = false, on
           initialNumToRender={1}
           windowSize={3}
           renderItem={({item, index: i}) => (
-            <Slide item={item} width={width} height={height} active={i === index} interactive={interactive} onPress={onPress} />
+            <Slide
+              item={item}
+              width={width}
+              height={activeLayout.height}
+              maxHeight={height}
+              imageSize={imageSizes[item.url]}
+              onImageLoad={size => setImageSizes(previous => {
+                const current = previous[item.url];
+                if (current?.width === size.width && current?.height === size.height) return previous;
+                return {...previous, [item.url]: size};
+              })}
+              active={i === index}
+              interactive={interactive}
+              onPress={onPress}
+            />
           )}
         />
         {many && <View style={s.counter}><Text style={s.counterText}>{index + 1}/{media.length}</Text></View>}
@@ -41,7 +61,7 @@ export default function PostMedia({media, width, height, interactive = false, on
   );
 }
 
-function Slide({item, width, height, active, interactive, onPress}) {
+function Slide({item, width, height, maxHeight, imageSize, onImageLoad, active, interactive, onPress}) {
   const box = {width, height};
   if (isVideoUrl(item.url)) {
     if (interactive) return <VideoSlide url={item.url} active={active} box={box} />;
@@ -51,16 +71,30 @@ function Slide({item, width, height, active, interactive, onPress}) {
       </TouchableOpacity>
     );
   }
-  return <ImageSlide url={item.url} box={box} contain={interactive} onPress={onPress} />;
+  const imageLayout = imageSize
+    ? fitImageDimensions(imageSize.width, imageSize.height, width, maxHeight)
+    : {width, height: maxHeight};
+  return <ImageSlide url={item.url} box={box} imageLayout={imageLayout} onImageLoad={onImageLoad} onPress={onPress} />;
 }
 
-function ImageSlide({url, box, contain, onPress}) {
+function ImageSlide({url, box, imageLayout, onImageLoad, onPress}) {
   const [failed, setFailed] = useState(false);
   return (
-    <TouchableOpacity activeOpacity={onPress ? 0.9 : 1} onPress={onPress} disabled={!onPress} style={[s.dark, box]}>
+    <TouchableOpacity activeOpacity={onPress ? 0.9 : 1} onPress={onPress} disabled={!onPress} style={[s.imageSlide, box]}>
       {failed
-        ? <Ionicons name="image-outline" size={48} color="rgba(255,255,255,0.6)" />
-        : <Image source={{uri: url}} style={box} resizeMode={contain ? 'contain' : 'cover'} onError={() => setFailed(true)} />}
+        ? <Ionicons name="image-outline" size={48} color={colors.mutedText} />
+        : <Image
+          source={{uri: url}}
+          style={imageLayout}
+          resizeMode="contain"
+          onLoad={({nativeEvent}) => {
+            const source = nativeEvent && nativeEvent.source;
+            if (source && source.width > 0 && source.height > 0) {
+              onImageLoad({width: source.width, height: source.height});
+            }
+          }}
+          onError={() => setFailed(true)}
+        />}
     </TouchableOpacity>
   );
 }
@@ -91,7 +125,8 @@ export function VideoSlide({url, active, box}) {
 }
 
 const s = StyleSheet.create({
-  frame: {borderRadius: 8, overflow: 'hidden', backgroundColor: '#111'},
+  frame: {borderRadius: 8, overflow: 'hidden', backgroundColor: colors.page},
+  imageSlide: {backgroundColor: colors.page, alignItems: 'center', justifyContent: 'center'},
   dark: {backgroundColor: '#111', alignItems: 'center', justifyContent: 'center', gap: 8},
   play: {width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center'},
   failText: {fontSize: 14, color: 'rgba(255,255,255,0.8)'},

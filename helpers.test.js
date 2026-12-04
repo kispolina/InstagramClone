@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {isVideoUrl, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById} = require('./helpers');
+const {isVideoUrl, fitImageDimensions, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById} = require('./helpers');
 
 test('video detection by extension, ignoring query and hash', () => {
   assert.equal(isVideoUrl('https://cdn.x/a/b.MP4'), true);
@@ -9,6 +9,13 @@ test('video detection by extension, ignoring query and hash', () => {
   assert.equal(isVideoUrl('https://cdn.x/a/b.jpg'), false);
   assert.equal(isVideoUrl('https://cdn.x/a/b.jpg?file=video.mp4'), false);
   assert.equal(isVideoUrl(null), false);
+});
+
+test('image dimensions fit within the available area without changing the aspect ratio', () => {
+  assert.deepEqual(fitImageDimensions(800, 1000, 400, 600), {width: 400, height: 500});
+  assert.deepEqual(fitImageDimensions(1000, 500, 400, 600), {width: 400, height: 200});
+  assert.deepEqual(fitImageDimensions(500, 1000, 400, 600), {width: 300, height: 600});
+  assert.deepEqual(fitImageDimensions(0, 1000, 400, 600), {width: 400, height: 600});
 });
 
 test('relative time', () => {
