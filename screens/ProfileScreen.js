@@ -8,10 +8,11 @@ import * as ImagePicker from 'expo-image-picker';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
 import {Button} from '../ui';
-import {isVideoUrl} from '../helpers';
-import {loadProfile, loadUserPosts} from '../services/account';
-import {saveProfile, uploadAvatar} from '../services/profile';
+import {isVideoUrl, mergeById} from '../helpers';
+import {loadProfile} from '../services/account';
+import {loadProfilePosts, saveProfile, uploadAvatar} from '../services/profile';
 import Avatar from '../components/Avatar';
+import ChangePasswordScreen from './ChangePasswordScreen';
 
 const GAP = 2;
 const HIGHLIGHTS = 3;
@@ -65,7 +66,10 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
   const cell = Math.floor((width - GAP * 2) / 3);
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState(null); // null: ще вантажиться
+  const [postsCursor, setPostsCursor] = useState(null);
+  const [postsLoading, setPostsLoading] = useState(false);
   const [postsError, setPostsError] = useState('');
+  const postsRequest = useRef(0);
   const [mode, setMode] = useState('view'); // view | edit
   const [menu, setMenu] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -80,7 +84,6 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
       if (!alive.current) return;
       setUser(profile);
       onProfileChange(profile);
-      await loadPosts(profile.username);
     } catch (failure) {
       if (alive.current) setError(failure.message || 'Не вдалося завантажити профіль.');
     } finally {
@@ -88,17 +91,23 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     }
   }
 
-  async function loadPosts(username = user?.username) {
+  async function loadPosts(username = user?.username, cursor = null) {
     if (!username) return;
+    const request = ++postsRequest.current;
+    setPostsLoading(true);
     setPostsError('');
     try {
-      const page = await loadUserPosts(username, null, 30);
-      if (alive.current) setPosts(page.items ?? []);
+      const page = await loadProfilePosts(username, cursor);
+      if (request !== postsRequest.current) return;
+      const items = page.items ?? [];
+      setPosts(previous => cursor ? mergeById(previous ?? [], items) : items);
+      setPostsCursor(items.length > 0 ? page.nextCursor ?? null : null);
     } catch (failure) {
-      if (alive.current) {
+      if (request === postsRequest.current) {
         setPostsError(failure.message || 'Не вдалося завантажити дописи.');
-        setPosts([]);
       }
+    } finally {
+      if (request === postsRequest.current) setPostsLoading(false);
     }
   }
 
@@ -108,18 +117,29 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     return () => { alive.current = false; };
   }, []);
 
-  const initialVersion = useRef(version);
+  const username = user?.username;
+
   useEffect(() => {
-    if (version !== initialVersion.current) {
-      initialVersion.current = version;
-      if (user) loadPosts(user.username);
-    }
-  }, [version, user]);
+    if (!username) return undefined;
+    setPosts(null);
+    setPostsCursor(null);
+    loadPosts(username);
+    return () => { postsRequest.current++; };
+  }, [username, version]);
 
   function applyUser(updated) {
     const merged = {...user, ...updated};
     setUser(merged);
     onProfileChange(merged);
+  }
+
+  if (mode === 'password') {
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle="light-content" />
+        <ChangePasswordScreen onBack={() => setMode('view')} onLogout={onLogout} />
+      </View>
+    );
   }
 
   if (mode === 'edit' && user) {
@@ -171,6 +191,15 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
           </View>
           {menu && (
             <View style={s.menu}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  setMenu(false);
+                  setMode('password');
+                }}
+                style={s.menuItem}>
+                <Text style={s.menuText}>Змінити пароль</Text>
+              </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" onPress={onLogout} style={s.menuItem}>
                 <Ionicons name="log-out-outline" size={20} color={colors.ink} />
                 <Text style={s.menuText}>Вийти</Text>
@@ -215,18 +244,27 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
             <View style={s.tab}><Ionicons name="repeat" size={24} color="rgba(255,255,255,0.55)" /></View>
           </View>
 
-          {posts === null && <ActivityIndicator color={colors.white} style={{marginTop: 24}} />}
+          {postsLoading && <ActivityIndicator color={colors.white} style={{marginTop: 24}} />}
           {!!postsError && (
-            <TouchableOpacity accessibilityRole="button" onPress={() => loadPosts(user.username)}>
-              <Text style={s.empty}>{postsError} Натисніть, щоб повторити.</Text>
-            </TouchableOpacity>
+            <View style={{padding: 16}}>
+              <Text accessibilityRole="alert" style={{color: colors.white}}>{postsError}</Text>
+              <Button
+                label="Повторити"
+                onPress={() => loadPosts(username, posts === null ? null : postsCursor)}
+              />
+            </View>
           )}
-          {posts !== null && posts.length === 0 && !postsError && (
+          {!postsLoading && !postsError && posts !== null && posts.length === 0 && (
             <Text style={s.empty}>Дописів ще немає. Натисніть «+» і опублікуйте перший.</Text>
           )}
           {posts !== null && posts.length > 0 && (
             <View style={s.grid}>
               {posts.map(post => <GridItem key={post.id} post={post} size={cell} onPress={onOpenPost} />)}
+            </View>
+          )}
+          {!!postsCursor && !postsLoading && !postsError && (
+            <View style={{padding: 16}}>
+              <Button label="Показати ще" onPress={() => loadPosts(username, postsCursor)} />
             </View>
           )}
         </ScrollView>
