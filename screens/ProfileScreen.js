@@ -59,7 +59,7 @@ function GridItem({post, size, onPress}) {
   );
 }
 
-export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost}) {
+export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost, version = 0}) {
   const insets = useSafeAreaInsets();
   const {width: winWidth} = useWindowDimensions();
   const width = Math.min(winWidth, 430);
@@ -91,14 +91,14 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     }
   }
 
-  async function loadPosts(username, cursor = null) {
+  async function loadPosts(username = user?.username, cursor = null) {
+    if (!username) return;
     const request = ++postsRequest.current;
     setPostsLoading(true);
     setPostsError('');
     try {
       const page = await loadProfilePosts(username, cursor);
       if (request !== postsRequest.current) return;
-
       const items = page.items ?? [];
       setPosts(previous => cursor ? mergeById(previous ?? [], items) : items);
       setPostsCursor(items.length > 0 ? page.nextCursor ?? null : null);
@@ -125,7 +125,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     setPostsCursor(null);
     loadPosts(username);
     return () => { postsRequest.current++; };
-  }, [username]);
+  }, [username, version]);
 
   function applyUser(updated) {
     const merged = {...user, ...updated};
@@ -254,7 +254,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
               />
             </View>
           )}
-          {posts !== null && posts.length === 0 && (
+          {!postsLoading && !postsError && posts !== null && posts.length === 0 && (
             <Text style={s.empty}>Дописів ще немає. Натисніть «+» і опублікуйте перший.</Text>
           )}
           {posts !== null && posts.length > 0 && (

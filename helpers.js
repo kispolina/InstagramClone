@@ -8,6 +8,17 @@ function isVideoUrl(url) {
   return VIDEO_EXT.test(url.split('#')[0].split('?')[0]);
 }
 
+function fitImageDimensions(imageWidth, imageHeight, maxWidth, maxHeight) {
+  if (![imageWidth, imageHeight, maxWidth, maxHeight].every(value => Number.isFinite(value) && value > 0)) {
+    return {width: maxWidth, height: maxHeight};
+  }
+  const scale = Math.min(maxWidth / imageWidth, maxHeight / imageHeight);
+  return {
+    width: imageWidth * scale,
+    height: imageHeight * scale,
+  };
+}
+
 const pad = n => String(n).padStart(2, '0');
 
 function timeAgo(iso, now = new Date()) {
@@ -66,4 +77,4 @@ function mergeById(prev, next) {
   return prev.concat(next.filter(item => !seen.has(item.id) && seen.add(item.id)));
 }
 
-module.exports = {isVideoUrl, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById};
+module.exports = {isVideoUrl, fitImageDimensions, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById};

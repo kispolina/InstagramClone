@@ -66,12 +66,38 @@ export async function createPost(caption, assets) {
 }
 
 export async function updatePost(id, caption) {
-  await api('/posts/' + encodeURIComponent(id), {
+  return (await api('/posts/' + encodeURIComponent(id), {
     method: 'PUT',
     body: {caption: caption.trim() || null},
-  });
+  })).data;
 }
 
 export async function deletePost(id) {
   await api('/posts/' + encodeURIComponent(id), {method: 'DELETE'});
+}
+
+export async function likePost(id) {
+  return (await api(`/posts/${encodeURIComponent(id)}/like`, {method: 'POST'})).data;
+}
+
+export async function unlikePost(id) {
+  return (await api(`/posts/${encodeURIComponent(id)}/like`, {method: 'DELETE'})).data;
+}
+
+export async function loadComments(postId, cursor = null, limit = 30) {
+  const params = new URLSearchParams();
+  if (cursor) params.append('cursor', cursor);
+  params.append('limit', String(limit));
+  return (await api(`/posts/${encodeURIComponent(postId)}/comments?${params.toString()}`)).data;
+}
+
+export async function createComment(postId, text) {
+  return (await api(`/posts/${encodeURIComponent(postId)}/comments`, {
+    method: 'POST',
+    body: {text: text.trim()},
+  })).data;
+}
+
+export async function deleteComment(id) {
+  await api(`/comments/${encodeURIComponent(id)}`, {method: 'DELETE'});
 }

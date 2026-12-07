@@ -4,6 +4,7 @@ import {Ionicons, MaterialCommunityIcons} from '@expo/vector-icons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
 import {loadFeed} from '../services/account';
+import {likePost, unlikePost} from '../services/social';
 import {mergeById, timeAgo, toProfile} from '../helpers';
 import ProfileScreen from './ProfileScreen';
 import Avatar from '../components/Avatar';
@@ -11,6 +12,8 @@ import PostMedia from '../components/PostMedia';
 import PostDetails from './PostDetails';
 import CreatePost from './CreatePost';
 import CreateSheet from '../components/CreateSheet';
+import SearchScreen from './SearchScreen';
+import PublicProfile from './PublicProfile';
 
 
 const PAGE_SIZE = 10;
@@ -34,22 +37,34 @@ export default function Home({profile: initialProfile, onLogout}) {
   const [profile, setProfile] = useState(initialProfile);
   const [tab, setTab] = useState('home');
   const [openPost, setOpenPost] = useState(null);
+  const [viewedProfile, setViewedProfile] = useState(null);
   const [sheet, setSheet] = useState(false);       // bottom sheet «Створити»
   const [creating, setCreating] = useState(false); // екран «Новий допис»
-  const [feedVersion, setFeedVersion] = useState(0); // збільшується після публікації -> стрічка оновлюється
+  const [feedVersion, setFeedVersion] = useState(0); // зміни дописів оновлюють стрічку та профілі
   const choose = key => (key === 'add' ? setSheet(true) : setTab(key));
+  const openProfile = user => {
+    if (user?.username) {
+      setOpenPost(null);
+      setViewedProfile(user);
+      setTab('search');
+    }
+  };
 
-  // Кнопка «Назад» на Android закриває допис.
+  // Кнопка «Назад» на Android закриває верхній екран.
   useEffect(() => {
-    if (!openPost) return undefined;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setOpenPost(null); return true; });
+    if (!openPost && !viewedProfile) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (openPost) setOpenPost(null);
+      else setViewedProfile(null);
+      return true;
+    });
     return () => sub.remove();
-  }, [openPost]);
+  }, [openPost, viewedProfile]);
 
   return (
     <View style={h.root}>
       <View style={{flex: 1, display: tab === 'home' ? 'flex' : 'none'}}>
-        <Feed profile={profile} onOpenPost={setOpenPost} version={feedVersion} />
+        <Feed profile={profile} onOpenPost={setOpenPost} onOpenProfile={openProfile} onChanged={() => setFeedVersion(v => v + 1)} version={feedVersion} />
       </View>
       {tab === 'profile' && (
         <ProfileScreen
@@ -57,13 +72,32 @@ export default function Home({profile: initialProfile, onLogout}) {
           onLogout={onLogout}
           onCreate={() => setSheet(true)}
           onOpenPost={setOpenPost}
+          version={feedVersion}
         />
       )}
-      {tab !== 'home' && tab !== 'profile' && (
+      {tab === 'search' && <SearchScreen onOpenProfile={openProfile} />}
+      {tab !== 'home' && tab !== 'profile' && tab !== 'search' && (
         <View style={[h.soon, {paddingTop: insets.top}]}><Text style={h.soonText}>Цей розділ ще в розробці</Text></View>
       )}
       <TabBar tab={tab} onChange={choose} photo={profile.photo} />
-      {openPost && <PostDetails post={openPost} onBack={() => setOpenPost(null)} />}
+      {viewedProfile && (
+        <PublicProfile
+          key={viewedProfile.username}
+          user={viewedProfile}
+          version={feedVersion}
+          onBack={() => setViewedProfile(null)}
+          onOpenPost={setOpenPost}
+        />
+      )}
+      {openPost && (
+        <PostDetails
+          post={openPost}
+          onBack={() => setOpenPost(null)}
+          onPostChanged={() => setFeedVersion(v => v + 1)}
+          onPostDeleted={() => { setFeedVersion(v => v + 1); setOpenPost(null); }}
+          onOpenProfile={openProfile}
+        />
+      )}
       <CreateSheet visible={sheet} onClose={() => setSheet(false)} onPost={() => { setSheet(false); setCreating(true); }} />
       {creating && (
         <CreatePost
@@ -75,7 +109,7 @@ export default function Home({profile: initialProfile, onLogout}) {
   );
 }
 
-function Feed({profile, onOpenPost, version}) {
+function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
   const insets = useSafeAreaInsets();
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -131,7 +165,7 @@ function Feed({profile, onOpenPost, version}) {
 
   useEffect(() => { loadFirst(); }, [loadFirst]);
 
-  // Після публікації нового допису перезавантажуємо стрічку (version змінюється з Home).
+  // Після зміни допису перезавантажуємо стрічку (version змінюється з Home).
   const firstVersion = useRef(version);
   useEffect(() => {
     if (version !== firstVersion.current) { firstVersion.current = version; loadFirst(); }
@@ -194,7 +228,7 @@ function Feed({profile, onOpenPost, version}) {
         <FlatList
           data={posts}
           keyExtractor={item => item.id}
-          renderItem={({item}) => <Post post={item} onOpen={onOpenPost} />}
+          renderItem={({item}) => <Post post={item} onOpen={onOpenPost} onOpenProfile={onOpenProfile} onChanged={onChanged} />}
           ListHeaderComponent={header}
           ListFooterComponent={footer}
           ListEmptyComponent={<View style={h.empty}><Text style={h.stateText}>Стрічка порожня</Text></View>}
@@ -231,17 +265,38 @@ function Story({story, photo, label}) {
   );
 }
 
-// Поля допису з API: id, caption, media[{url}], author{id, username, displayName, avatarUrl}, createdAt, updatedAt, isMine.
-// Лічильників лайків/коментарів API не віддає, тому лайк і збереження поки лише локальні, без чисел.
-const Post = React.memo(function Post({post, onOpen}) {
-  const [liked, setLiked] = useState(false);
+// Поля допису містять likesCount та isLiked; ці значення відновлюються з API після оновлення стрічки.
+const Post = React.memo(function Post({post, onOpen, onOpenProfile, onChanged}) {
+  const [like, setLike] = useState({isLiked: !!post.isLiked, likesCount: post.likesCount ?? 0});
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [likeError, setLikeError] = useState('');
   const [saved, setSaved] = useState(false);
-  const {width} = useWindowDimensions();
+  const {width, height: windowHeight} = useWindowDimensions();
   const mediaWidth = Math.min(width, 430) - 24;
+  const mediaHeight = Math.min(Math.round(mediaWidth * 1.5), Math.round(windowHeight * 0.72));
   const author = post.author ?? {};
   const name = author.username || author.displayName || '';
   const media = post.media ?? [];
   const open = () => onOpen(post);
+
+  useEffect(() => {
+    setLike({isLiked: !!post.isLiked, likesCount: post.likesCount ?? 0});
+  }, [post.isLiked, post.likesCount]);
+
+  async function toggleLike() {
+    if (likeBusy) return;
+    setLikeBusy(true);
+    setLikeError('');
+    try {
+      const result = await (like.isLiked ? unlikePost(post.id) : likePost(post.id));
+      setLike({isLiked: result.isLiked, likesCount: result.likesCount});
+      onChanged?.();
+    } catch (failure) {
+      setLikeError(failure.message || 'Не вдалося оновити вподобайку.');
+    } finally {
+      setLikeBusy(false);
+    }
+  }
 
   const action = (icon, color, onPress, label) => (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} onPress={onPress} activeOpacity={onPress ? 0.6 : 1} style={h.action}>
@@ -252,18 +307,21 @@ const Post = React.memo(function Post({post, onOpen}) {
   return (
     <View style={h.post}>
       <View style={h.postHead}>
-        <View style={h.postUser}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Профіль ${name}`} onPress={() => onOpenProfile?.(author)} style={h.postUser}>
           <Avatar size={36} photo={author.avatarUrl} />
           <Text style={h.userName}>{name}</Text>
-        </View>
+        </TouchableOpacity>
         <TouchableOpacity accessibilityLabel="Ще" style={h.more}><Ionicons name="ellipsis-vertical" size={20} color={colors.ink} /></TouchableOpacity>
       </View>
 
-      {media.length > 0 && <PostMedia media={media} width={mediaWidth} height={340} onPress={open} />}
+      {media.length > 0 && <PostMedia media={media} width={mediaWidth} height={mediaHeight} onPress={open} />}
 
       <View style={h.actions}>
         <View style={h.actionsLeft}>
-          {action(liked ? 'heart' : 'heart-outline', liked ? colors.pink : colors.purple, () => setLiked(v => !v), 'Подобається')}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={like.isLiked ? 'Прибрати вподобайку' : 'Подобається'} accessibilityState={{disabled: likeBusy}} onPress={toggleLike} disabled={likeBusy} style={h.likeAction}>
+            <Ionicons name={like.isLiked ? 'heart' : 'heart-outline'} size={24} color={like.isLiked ? colors.pink : colors.purple} />
+            <Text style={h.likeCount}>{like.likesCount}</Text>
+          </TouchableOpacity>
           {action('chatbubble-ellipses-outline', colors.purple, open, 'Відкрити допис')}
           {action('repeat', colors.purple, undefined, 'Репост')}
           {action('paper-plane-outline', colors.purple, undefined, 'Надіслати')}
@@ -271,6 +329,7 @@ const Post = React.memo(function Post({post, onOpen}) {
         {action(saved ? 'bookmark' : 'bookmark-outline', saved ? colors.crimson : colors.purple, () => setSaved(v => !v), 'Зберегти')}
       </View>
 
+      {!!likeError && <Text accessibilityRole="alert" style={h.likeError}>{likeError}</Text>}
       {!!post.caption && (
         <View style={h.caption}>
           <Text numberOfLines={2} style={h.captionText}>
@@ -342,6 +401,9 @@ const h = StyleSheet.create({
   actions: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 6},
   actionsLeft: {flexDirection: 'row', alignItems: 'center', gap: 16},
   action: {flexDirection: 'row', alignItems: 'center', gap: 4},
+  likeAction: {flexDirection: 'row', alignItems: 'center', gap: 4},
+  likeCount: {fontSize: 13, color: colors.ink},
+  likeError: {fontSize: 12, color: colors.error},
   caption: {flexDirection: 'row', alignItems: 'center', gap: 4},
   captionText: {flex: 1, fontSize: 14, color: '#0A0A0A'},
   captionUser: {fontWeight: '600'},
