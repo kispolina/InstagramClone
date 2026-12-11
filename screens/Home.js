@@ -5,7 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
 import {loadFeed} from '../services/account';
 import {likePost, unlikePost} from '../services/social';
-import {mergeById, timeAgo, toProfile} from '../helpers';
+import {isVideoMedia, mergeById, timeAgo, toProfile} from '../helpers';
 import ProfileScreen from './ProfileScreen';
 import Avatar from '../components/Avatar';
 import PostMedia from '../components/PostMedia';
@@ -14,6 +14,7 @@ import CreatePost from './CreatePost';
 import CreateSheet from '../components/CreateSheet';
 import SearchScreen from './SearchScreen';
 import PublicProfile from './PublicProfile';
+import ReelsScreen from './ReelsScreen';
 
 
 const PAGE_SIZE = 10;
@@ -32,7 +33,8 @@ const TABS = [
 ];
 
 export default function Home({profile: initialProfile, onLogout}) {
-  const insets = useSafeAreaInsets();
+  const {width} = useWindowDimensions();
+  const wide = width >= 960;
   const updateProfile = useCallback(user => setProfile(toProfile(user)), []);
   const [profile, setProfile] = useState(initialProfile);
   const [tab, setTab] = useState('home');
@@ -41,6 +43,11 @@ export default function Home({profile: initialProfile, onLogout}) {
   const [sheet, setSheet] = useState(false);       // bottom sheet «Створити»
   const [creating, setCreating] = useState(false); // екран «Новий допис»
   const [feedVersion, setFeedVersion] = useState(0); // зміни дописів оновлюють стрічку та профілі
+  const [postPatches, setPostPatches] = useState({});
+  const applyPostUpdate = useCallback(post => {
+    if (!post?.id) return;
+    setPostPatches(previous => ({...previous, [post.id]: {...previous[post.id], ...post}}));
+  }, []);
   const choose = key => (key === 'add' ? setSheet(true) : setTab(key));
   const openProfile = user => {
     if (user?.username) {
@@ -62,39 +69,71 @@ export default function Home({profile: initialProfile, onLogout}) {
   }, [openPost, viewedProfile]);
 
   return (
-    <View style={h.root}>
-      <View style={{flex: 1, display: tab === 'home' ? 'flex' : 'none'}}>
-        <Feed profile={profile} onOpenPost={setOpenPost} onOpenProfile={openProfile} onChanged={() => setFeedVersion(v => v + 1)} version={feedVersion} />
+    <View style={[h.root, wide && h.wideRoot]}>
+      {wide && <DesktopNav tab={tab} onChange={choose} onCreate={() => setSheet(true)} photo={profile.photo} />}
+      <View style={h.content}>
+        <View style={{flex: 1, display: tab === 'home' ? 'flex' : 'none'}}>
+          <Feed
+            profile={profile}
+            onOpenPost={setOpenPost}
+            onOpenProfile={openProfile}
+            onChanged={applyPostUpdate}
+            postPatches={postPatches}
+            version={feedVersion}
+            visible={tab === 'home' && !openPost && !creating}
+          />
+        </View>
+        <View style={{flex: 1, display: tab === 'reels' ? 'flex' : 'none'}}>
+          <ReelsScreen
+            visible={tab === 'reels'}
+            version={feedVersion}
+            onOpenPost={setOpenPost}
+            onOpenProfile={openProfile}
+            onPostChanged={applyPostUpdate}
+            postPatches={postPatches}
+          />
+        </View>
+        {tab === 'profile' && (
+          <ProfileScreen
+            onProfileChange={updateProfile}
+            onLogout={onLogout}
+            onCreate={() => setSheet(true)}
+            onOpenPost={setOpenPost}
+            onOpenProfile={openProfile}
+            postPatches={postPatches}
+            version={feedVersion}
+          />
+        )}
+        {tab === 'search' && <SearchScreen onOpenProfile={openProfile} />}
+        <TabBar tab={tab} onChange={choose} photo={profile.photo} wide={wide} />
       </View>
-      {tab === 'profile' && (
-        <ProfileScreen
-          onProfileChange={updateProfile}
-          onLogout={onLogout}
-          onCreate={() => setSheet(true)}
-          onOpenPost={setOpenPost}
-          version={feedVersion}
-        />
-      )}
-      {tab === 'search' && <SearchScreen onOpenProfile={openProfile} />}
-      {tab !== 'home' && tab !== 'profile' && tab !== 'search' && (
-        <View style={[h.soon, {paddingTop: insets.top}]}><Text style={h.soonText}>Цей розділ ще в розробці</Text></View>
-      )}
-      <TabBar tab={tab} onChange={choose} photo={profile.photo} />
       {viewedProfile && (
         <PublicProfile
           key={viewedProfile.username}
           user={viewedProfile}
+          currentUsername={profile.username}
           version={feedVersion}
+          postPatches={postPatches}
+          onFollowChanged={() => setFeedVersion(v => v + 1)}
           onBack={() => setViewedProfile(null)}
           onOpenPost={setOpenPost}
+          onOpenProfile={openProfile}
         />
       )}
       {openPost && (
         <PostDetails
-          post={openPost}
+          post={{...openPost, ...postPatches[openPost.id]}}
           onBack={() => setOpenPost(null)}
-          onPostChanged={() => setFeedVersion(v => v + 1)}
-          onPostDeleted={() => { setFeedVersion(v => v + 1); setOpenPost(null); }}
+          onPostChanged={applyPostUpdate}
+          onPostDeleted={id => {
+            setPostPatches(previous => {
+              const next = {...previous};
+              delete next[id];
+              return next;
+            });
+            setFeedVersion(v => v + 1);
+            setOpenPost(null);
+          }}
           onOpenProfile={openProfile}
         />
       )}
@@ -109,7 +148,7 @@ export default function Home({profile: initialProfile, onLogout}) {
   );
 }
 
-function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
+function Feed({profile, onOpenPost, onOpenProfile, onChanged, postPatches, version, visible}) {
   const insets = useSafeAreaInsets();
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -121,6 +160,16 @@ function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
   const [moreError, setMoreError] = useState('');
   const busy = useRef(false);       
   const generation = useRef(0);      
+  const patchesRef = useRef(postPatches);
+  const [activeVideoPostId, setActiveVideoPostId] = useState(null);
+  const viewabilityConfig = useRef({itemVisiblePercentThreshold: 40}).current;
+  const onViewableItemsChanged = useRef(({viewableItems}) => {
+    const activePost = viewableItems.find(({item, isViewable}) =>
+      isViewable && item?.media?.some(isVideoMedia),
+    );
+    setActiveVideoPostId(activePost?.item?.id ?? null);
+  }).current;
+  patchesRef.current = postPatches;
 
   const loadFirst = useCallback(async (pull = false) => {
     const gen = ++generation.current;
@@ -131,7 +180,7 @@ function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
     try {
       const result = await loadFeed(null, PAGE_SIZE);
       if (gen !== generation.current) return;
-      setPosts(result.items ?? []);
+      setPosts((result.items ?? []).map(post => ({...post, ...patchesRef.current[post.id]})));
       setCursor(result.nextCursor ?? null);
       setNotice('');
       setStatus('ready');
@@ -153,7 +202,7 @@ function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
       const result = await loadFeed(cursor, PAGE_SIZE);
       if (gen !== generation.current) return;
       const items = result.items ?? [];
-      setPosts(prev => mergeById(prev, items));
+      setPosts(prev => mergeById(prev, items.map(post => ({...post, ...patchesRef.current[post.id]}))));
       setCursor(items.length ? result.nextCursor ?? null : null); // порожня сторінка = кінець
     } catch (e) {
       if (gen !== generation.current) return;
@@ -170,6 +219,11 @@ function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
   useEffect(() => {
     if (version !== firstVersion.current) { firstVersion.current = version; loadFirst(); }
   }, [version, loadFirst]);
+
+  function updatePost(updated) {
+    setPosts(previous => previous.map(post => post.id === updated.id ? {...post, ...updated} : post));
+    onChanged?.(updated);
+  }
 
   const header = (
     <View>
@@ -228,11 +282,13 @@ function Feed({profile, onOpenPost, onOpenProfile, onChanged, version}) {
         <FlatList
           data={posts}
           keyExtractor={item => item.id}
-          renderItem={({item}) => <Post post={item} onOpen={onOpenPost} onOpenProfile={onOpenProfile} onChanged={onChanged} />}
+          renderItem={({item}) => <Post post={{...item, ...postPatches[item.id]}} active={visible && item.id === activeVideoPostId} onOpen={onOpenPost} onOpenProfile={onOpenProfile} onChanged={updatePost} />}
           ListHeaderComponent={header}
           ListFooterComponent={footer}
           ListEmptyComponent={<View style={h.empty}><Text style={h.stateText}>Стрічка порожня</Text></View>}
           ItemSeparatorComponent={() => <View style={{height: 20}} />}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
           onEndReached={() => loadMore()}
           onEndReachedThreshold={0.6}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadFirst(true)} tintColor={colors.purple} colors={[colors.purple]} />}
@@ -266,13 +322,13 @@ function Story({story, photo, label}) {
 }
 
 // Поля допису містять likesCount та isLiked; ці значення відновлюються з API після оновлення стрічки.
-const Post = React.memo(function Post({post, onOpen, onOpenProfile, onChanged}) {
+const Post = React.memo(function Post({post, active, onOpen, onOpenProfile, onChanged}) {
   const [like, setLike] = useState({isLiked: !!post.isLiked, likesCount: post.likesCount ?? 0});
   const [likeBusy, setLikeBusy] = useState(false);
   const [likeError, setLikeError] = useState('');
   const [saved, setSaved] = useState(false);
   const {width, height: windowHeight} = useWindowDimensions();
-  const mediaWidth = Math.min(width, 430) - 24;
+  const mediaWidth = Math.min(width > 760 ? 660 : width, 660) - 24;
   const mediaHeight = Math.min(Math.round(mediaWidth * 1.5), Math.round(windowHeight * 0.72));
   const author = post.author ?? {};
   const name = author.username || author.displayName || '';
@@ -290,7 +346,7 @@ const Post = React.memo(function Post({post, onOpen, onOpenProfile, onChanged}) 
     try {
       const result = await (like.isLiked ? unlikePost(post.id) : likePost(post.id));
       setLike({isLiked: result.isLiked, likesCount: result.likesCount});
-      onChanged?.();
+      onChanged?.({...post, ...result});
     } catch (failure) {
       setLikeError(failure.message || 'Не вдалося оновити вподобайку.');
     } finally {
@@ -314,7 +370,7 @@ const Post = React.memo(function Post({post, onOpen, onOpenProfile, onChanged}) 
         <TouchableOpacity accessibilityLabel="Ще" style={h.more}><Ionicons name="ellipsis-vertical" size={20} color={colors.ink} /></TouchableOpacity>
       </View>
 
-      {media.length > 0 && <PostMedia media={media} width={mediaWidth} height={mediaHeight} onPress={open} />}
+      {media.length > 0 && <PostMedia media={media} width={mediaWidth} height={mediaHeight} playable active={active} onPress={open} />}
 
       <View style={h.actions}>
         <View style={h.actionsLeft}>
@@ -343,10 +399,48 @@ const Post = React.memo(function Post({post, onOpen, onOpenProfile, onChanged}) 
   );
 });
 
-function TabBar({tab, onChange, photo}) {
+function DesktopNav({tab, onChange, onCreate, photo}) {
+  const items = TABS.filter(item => item.key !== 'add');
+  return (
+    <View style={h.desktopNav}>
+      <Image source={require('../assets/yuno-logo.png')} resizeMode="contain" accessibilityLabel="YUNO" style={h.desktopLogo} />
+      {items.map(item => {
+        const Icon = item.lib;
+        const active = tab === item.key;
+        return (
+          <TouchableOpacity
+            key={item.key}
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            accessibilityState={{selected: active}}
+            onPress={() => onChange(item.key)}
+            style={[h.desktopItem, active && h.desktopItemActive]}>
+            <Icon name={item.icon} size={23} color={active ? colors.purple : colors.ink} />
+            <Text style={[h.desktopLabel, active && h.desktopLabelActive]}>{item.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+      <TouchableOpacity accessibilityRole="button" onPress={onCreate} style={h.desktopItem}>
+        <MaterialCommunityIcons name="plus-box-outline" size={23} color={colors.ink} />
+        <Text style={h.desktopLabel}>Створити</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Профіль"
+        accessibilityState={{selected: tab === 'profile'}}
+        onPress={() => onChange('profile')}
+        style={[h.desktopItem, tab === 'profile' && h.desktopItemActive]}>
+        <Avatar size={30} photo={photo} />
+        <Text style={[h.desktopLabel, tab === 'profile' && h.desktopLabelActive]}>Профіль</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+function TabBar({tab, onChange, photo, wide}) {
   const insets = useSafeAreaInsets();
   return (
-    <View pointerEvents="box-none" style={[h.tabWrap, {bottom: Math.max(insets.bottom, 12)}]}>
+    <View pointerEvents="box-none" style={[h.tabWrap, {bottom: Math.max(insets.bottom, 12), display: wide ? 'none' : 'flex'}]}>
       <View style={h.tabBar}>
         {TABS.map(t => {
           const Icon = t.lib;
@@ -378,12 +472,20 @@ function TabBar({tab, onChange, photo}) {
 
 const h = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.page},
+  wideRoot: {flexDirection: 'row', alignSelf: 'center', width: '100%', maxWidth: 1440},
+  content: {flex: 1, minWidth: 0},
+  desktopNav: {width: 228, paddingTop: 34, paddingHorizontal: 20, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.border, gap: 12, backgroundColor: colors.white},
+  desktopLogo: {width: 98, height: 48, tintColor: colors.purple, marginBottom: 24},
+  desktopItem: {minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, borderRadius: 10},
+  desktopItemActive: {backgroundColor: '#F3EEFF'},
+  desktopLabel: {fontSize: 15, color: colors.ink},
+  desktopLabelActive: {fontWeight: '700', color: colors.purple},
   glow: {position: 'absolute', top: 0, left: 0, right: 0},
   header: {paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   logo: {width: 52, height: 38, tintColor: colors.purple},
   headerIcons: {flexDirection: 'row', gap: 8},
   circle: {width: 40, height: 40, borderRadius: 20, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
-  stories: {paddingHorizontal: 20, gap: 12, paddingTop: 1},
+  stories: {paddingHorizontal: 20, gap: 12, paddingTop: 1, alignSelf: 'center', width: '100%', maxWidth: 730},
   story: {width: 70, alignItems: 'center', gap: 2},
   storyName: {fontSize: 12, color: colors.ink, width: 70, textAlign: 'center'},
   plus: {position: 'absolute', right: 0, bottom: 0, width: 20, height: 20, borderRadius: 10, backgroundColor: '#1A7BFF', borderWidth: 2, borderColor: colors.white, alignItems: 'center', justifyContent: 'center'},
@@ -393,7 +495,7 @@ const h = StyleSheet.create({
   notice: {marginHorizontal: 20, marginTop: 12},
   noticeText: {fontSize: 13, color: colors.error, textAlign: 'center'},
   footer: {paddingVertical: 20, alignItems: 'center'},
-  post: {gap: 8, paddingHorizontal: 12},
+  post: {gap: 8, paddingHorizontal: 12, width: '100%', maxWidth: 720, alignSelf: 'center'},
   postHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   postUser: {flexDirection: 'row', alignItems: 'center', gap: 12},
   userName: {fontSize: 14, color: colors.ink},

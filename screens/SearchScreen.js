@@ -91,13 +91,13 @@ export default function SearchScreen({onOpenProfile}) {
 }
 
 const s = StyleSheet.create({
-  root: {flex: 1, backgroundColor: colors.page, paddingHorizontal: 20},
-  title: {fontSize: 24, fontWeight: '700', color: colors.ink, marginBottom: 16},
-  searchBox: {height: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#EFEFF2'},
+  root: {flex: 1, backgroundColor: colors.page, paddingHorizontal: 20, alignItems: 'center'},
+  title: {width: '100%', maxWidth: 760, fontSize: 24, fontWeight: '700', color: colors.ink, marginBottom: 16},
+  searchBox: {width: '100%', maxWidth: 760, height: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#EFEFF2'},
   input: {flex: 1, height: '100%', fontSize: 15, color: colors.ink},
   hint: {fontSize: 14, color: colors.mutedText, textAlign: 'center', marginTop: 28},
   message: {fontSize: 14, color: colors.mutedText, textAlign: 'center', marginTop: 24},
-  results: {marginTop: 12},
+  results: {width: '100%', maxWidth: 760, marginTop: 12},
   userRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10},
   userText: {flex: 1, gap: 3},
   username: {fontSize: 14, fontWeight: '600', color: colors.ink},

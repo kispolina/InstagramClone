@@ -50,7 +50,7 @@ function Thumb({item, size, big = false}) {
 export default function CreatePost({onClose, onPublished}) {
   const insets = useSafeAreaInsets();
   const {width: winWidth} = useWindowDimensions();
-  const width = Math.min(winWidth, 430);
+  const width = Math.min(winWidth, 760);
   const [step, setStep] = useState('pick'); // pick | edit
   const [items, setItems] = useState([]);
   const [active, setActive] = useState(0);

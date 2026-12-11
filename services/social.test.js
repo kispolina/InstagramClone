@@ -88,6 +88,46 @@ test('comments use the documented routes, query parameters and text body', async
   assert.equal(calls.length, 0);
 });
 
+test('follows and social lists use the documented endpoints and cursors', async () => {
+  const response = {status: 'requested', followersCount: 3};
+  const {api, calls} = createApiMock(response);
+  const social = loadService('social.js', {
+    'react-native': {Platform: {OS: 'web'}},
+    './api': {api},
+  });
+
+  assert.equal(await social.followUser('neo/name'), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/users/neo%2Fname/follow',
+    options: {method: 'POST'},
+  });
+  assert.equal(await social.unfollowUser('neo'), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/users/neo/follow',
+    options: {method: 'DELETE'},
+  });
+  assert.equal(await social.loadFollowers('neo', 'next +', 5), response);
+  assert.deepEqual(calls.shift(), {url: '/users/neo/followers?limit=5&cursor=next+%2B', options: {}});
+  assert.equal(await social.loadFollowing('neo', null, 10), response);
+  assert.deepEqual(calls.shift(), {url: '/users/neo/following?limit=10', options: {}});
+  assert.equal(await social.loadFollowRequests('next', 7), response);
+  assert.deepEqual(calls.shift(), {url: '/users/me/follow-requests?limit=7&cursor=next', options: {}});
+  assert.equal(await social.acceptFollowRequest('neo/name'), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/users/me/follow-requests/neo%2Fname/accept',
+    options: {method: 'POST'},
+  });
+  await social.declineFollowRequest('neo');
+  assert.deepEqual(calls.shift(), {
+    url: '/users/me/follow-requests/neo',
+    options: {method: 'DELETE'},
+  });
+  assert.equal(social.normalizeFollowStatus('Following'), 'following');
+  assert.equal(social.normalizeFollowStatus(1), 'requested');
+  assert.equal(social.normalizeFollowStatus(9), null);
+  assert.equal(calls.length, 0);
+});
+
 test('search and profile reads use the documented user routes', async () => {
   const response = [{id: 'user-id', username: 'neo'}];
   const {api, calls} = createApiMock(response);
@@ -103,6 +143,11 @@ test('search and profile reads use the documented user routes', async () => {
   assert.equal(await account.loadUserPosts('neo', 'cursor +', 25), response);
   assert.deepEqual(calls.shift(), {
     url: '/users/neo/posts?cursor=cursor+%2B&limit=25',
+    options: {},
+  });
+  assert.equal(await account.loadReels('next +', 8), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/reels?cursor=next+%2B&limit=8',
     options: {},
   });
   assert.equal(calls.length, 0);

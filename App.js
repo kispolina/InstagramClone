@@ -14,7 +14,7 @@ function Frame({background, light, children}) {
     <SafeAreaProvider>
       <View style={{flex: 1, backgroundColor: background}}>
         <StatusBar barStyle={light ? 'light-content' : 'dark-content'} />
-        <View style={{flex: 1, width: '100%', maxWidth: 430, alignSelf: 'center', backgroundColor: background}}>
+        <View style={{flex: 1, width: '100%', maxWidth: 1440, alignSelf: 'center', backgroundColor: background}}>
           {children}
         </View>
       </View>

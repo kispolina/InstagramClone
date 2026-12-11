@@ -4,21 +4,26 @@ import {Ionicons} from '@expo/vector-icons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
 import Avatar from '../components/Avatar';
-import {isVideoUrl} from '../helpers';
+import {isVideoMedia} from '../helpers';
 import {loadPublicProfile, loadUserPosts} from '../services/account';
+import {followUser, normalizeFollowStatus, unfollowUser} from '../services/social';
+import UserListScreen from './UserListScreen';
 
 const GAP = 2;
 
-export default function PublicProfile({user: initialUser, version, onBack, onOpenPost}) {
+export default function PublicProfile({user: initialUser, currentUsername, version, onBack, onOpenPost, onOpenProfile, onFollowChanged, postPatches = {}}) {
   const insets = useSafeAreaInsets();
   const {width: windowWidth} = useWindowDimensions();
-  const width = Math.min(windowWidth, 430);
+  const width = Math.min(windowWidth, 1000);
   const cell = Math.floor((width - GAP * 2) / 3);
   const [user, setUser] = useState(initialUser);
   const [posts, setPosts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [postsError, setPostsError] = useState('');
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followError, setFollowError] = useState('');
+  const [listKind, setListKind] = useState(null);
   const alive = useRef(true);
 
   const loadPosts = useCallback(async () => {
@@ -41,7 +46,8 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
       const profile = await loadPublicProfile(initialUser.username);
       if (alive.current) {
         setUser(profile);
-        if (profile.isPrivate && !profile.isMe) setPosts([]);
+        const isMe = profile.isMe ?? profile.username === currentUsername;
+        if (profile.isPrivate && !isMe && normalizeFollowStatus(profile.followStatus) !== 'following') setPosts([]);
         else await loadPosts();
       }
     } catch (failure) {
@@ -49,7 +55,7 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
     } finally {
       if (alive.current) setLoading(false);
     }
-  }, [initialUser.username, loadPosts]);
+  }, [initialUser.username, currentUsername, loadPosts]);
 
   useEffect(() => {
     alive.current = true;
@@ -61,7 +67,7 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
   useEffect(() => {
     if (version !== firstVersion.current) {
       firstVersion.current = version;
-      if (!user?.isPrivate || user.isMe) loadPosts();
+      if (!user?.isPrivate || isMe || normalizeFollowStatus(user.followStatus) === 'following') loadPosts();
     }
   }, [version, user, loadPosts]);
 
@@ -69,6 +75,36 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
     setPosts(null);
     loadProfile();
   }
+
+  async function toggleFollow() {
+    if (followBusy || isMe) return;
+    setFollowBusy(true);
+    setFollowError('');
+    try {
+      const current = normalizeFollowStatus(user.followStatus);
+      const result = current === 'following'
+        ? await unfollowUser(user.username)
+        : await followUser(user.username);
+      const status = normalizeFollowStatus(result.status);
+      if (!status) throw new Error('Сервер повернув невідомий статус підписки.');
+      setUser(previous => ({
+        ...previous,
+        followStatus: status,
+        followersCount: result.followersCount ?? previous.followersCount,
+      }));
+      if (user.isPrivate && status !== 'following') setPosts([]);
+      else if (current !== 'following' && status === 'following') loadPosts();
+      onFollowChanged?.();
+    } catch (failure) {
+      setFollowError(failure.message || 'Не вдалося оновити підписку.');
+    } finally {
+      setFollowBusy(false);
+    }
+  }
+
+  const followStatus = normalizeFollowStatus(user?.followStatus);
+  const isMe = user?.isMe ?? user?.username === currentUsername;
+  const canSeePosts = !user?.isPrivate || isMe || followStatus === 'following';
 
   return (
     <View style={s.root}>
@@ -87,7 +123,10 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
           <TouchableOpacity accessibilityRole="button" onPress={retry}><Text style={s.retry}>Повторити</Text></TouchableOpacity>
         </View>
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom: Math.max(insets.bottom, 16) + 32}}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          style={{width: '100%'}}
+          contentContainerStyle={{paddingBottom: Math.max(insets.bottom, 16) + 32, width: '100%', maxWidth: 1000, alignSelf: 'center'}}>
           <View style={s.profileHead}>
             <Avatar size={86} photo={user?.avatarUrl ?? initialUser.avatarUrl} ring />
             <View style={s.userInfo}>
@@ -95,9 +134,28 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
               <Text style={s.username}>@{user?.username || initialUser.username}</Text>
             </View>
           </View>
+          <View style={s.stats}>
+            <View style={s.stat}><Text style={s.statValue}>{user?.postsCount ?? '—'}</Text><Text style={s.statLabel}>Дописи</Text></View>
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled: !canSeePosts}} disabled={!canSeePosts} onPress={() => setListKind('followers')} style={[s.stat, !canSeePosts && s.disabledStat]}>
+              <Text style={s.statValue}>{user?.followersCount ?? '—'}</Text><Text style={s.statLabel}>Підписники</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled: !canSeePosts}} disabled={!canSeePosts} onPress={() => setListKind('following')} style={[s.stat, !canSeePosts && s.disabledStat]}>
+              <Text style={s.statValue}>{user?.followingCount ?? '—'}</Text><Text style={s.statLabel}>Підписки</Text>
+            </TouchableOpacity>
+          </View>
           {!!user?.bio && <Text style={s.bio}>{user.bio}</Text>}
           {!!user?.websiteUrl && <Text style={s.website}>{user.websiteUrl}</Text>}
-          {user?.isPrivate && !user?.isMe ? (
+          {!isMe && (
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled: followBusy}} disabled={followBusy} onPress={toggleFollow} style={[s.followButton, followStatus === 'following' && s.followingButton]}>
+              {followBusy
+                ? <ActivityIndicator size="small" color={followStatus === 'following' ? colors.purple : colors.white} />
+                : <Text style={[s.followText, followStatus === 'following' && s.followingText]}>
+                    {followStatus === 'following' ? 'Підписки' : followStatus === 'requested' ? 'Запит надіслано' : 'Підписатися'}
+                  </Text>}
+            </TouchableOpacity>
+          )}
+          {!!followError && <Text accessibilityRole="alert" style={s.error}>{followError}</Text>}
+          {!canSeePosts ? (
             <Text style={s.private}>Цей профіль приватний.</Text>
           ) : (
             <>
@@ -115,13 +173,13 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
                   {posts.map(post => {
                     const media = post.media ?? [];
                     const first = media[0]?.url;
-                    const video = first ? isVideoUrl(first) : false;
+                    const video = media.length > 0 && isVideoMedia(media[0]);
                     return (
                       <TouchableOpacity
                         key={post.id}
                         accessibilityRole="button"
                         accessibilityLabel="Відкрити допис"
-                        onPress={() => onOpenPost?.(post)}
+                        onPress={() => onOpenPost?.({...post, ...postPatches[post.id]})}
                         style={[s.gridItem, {width: cell, height: cell}]}>
                         {first && !video && <Image source={{uri: first}} style={s.fill} resizeMode="cover" />}
                         {video && <View style={[s.fill, s.video]}><Ionicons name="play" size={26} color={colors.white} /></View>}
@@ -134,6 +192,17 @@ export default function PublicProfile({user: initialUser, version, onBack, onOpe
             </>
           )}
         </ScrollView>
+      )}
+      {listKind && (
+        <UserListScreen
+          username={user?.username || initialUser.username}
+          kind={listKind}
+          onBack={() => setListKind(null)}
+          onOpenProfile={profile => {
+            setListKind(null);
+            onOpenProfile?.(profile);
+          }}
+        />
       )}
     </View>
   );
@@ -150,6 +219,15 @@ const s = StyleSheet.create({
   username: {fontSize: 13, color: 'rgba(255,255,255,0.75)'},
   bio: {fontSize: 13, color: colors.white, paddingHorizontal: 20, marginTop: 14},
   website: {fontSize: 13, color: colors.lime, paddingHorizontal: 20, marginTop: 6},
+  stats: {flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 32, marginTop: 20},
+  stat: {alignItems: 'center', gap: 3},
+  disabledStat: {opacity: 0.6},
+  statValue: {fontSize: 16, fontWeight: '700', color: colors.white},
+  statLabel: {fontSize: 12, color: colors.white},
+  followButton: {height: 38, borderRadius: 20, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center', marginHorizontal: 20, marginTop: 18},
+  followingButton: {backgroundColor: colors.white},
+  followText: {fontSize: 14, fontWeight: '600', color: colors.purple},
+  followingText: {color: colors.ink},
   postsTitle: {fontSize: 15, fontWeight: '700', color: colors.white, paddingHorizontal: 20, marginTop: 24, marginBottom: 8},
   private: {fontSize: 14, color: colors.white, textAlign: 'center', paddingHorizontal: 24, paddingTop: 32},
   grid: {flexDirection: 'row', flexWrap: 'wrap', gap: GAP},

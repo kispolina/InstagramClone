@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {isVideoUrl, fitImageDimensions, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById} = require('./helpers');
+const {isVideoUrl, isVideoMedia, fitImageDimensions, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById} = require('./helpers');
 
 test('video detection by extension, ignoring query and hash', () => {
   assert.equal(isVideoUrl('https://cdn.x/a/b.MP4'), true);
@@ -9,6 +9,14 @@ test('video detection by extension, ignoring query and hash', () => {
   assert.equal(isVideoUrl('https://cdn.x/a/b.jpg'), false);
   assert.equal(isVideoUrl('https://cdn.x/a/b.jpg?file=video.mp4'), false);
   assert.equal(isVideoUrl(null), false);
+});
+
+test('video media supports the API enum representation and video strings only', () => {
+  assert.equal(isVideoMedia({type: 'video', url: '/media/a'}), true);
+  assert.equal(isVideoMedia({type: 'Video', url: '/media/a'}), true);
+  assert.equal(isVideoMedia({type: 1, url: '/media/a'}), true);
+  assert.equal(isVideoMedia({type: 0, url: '/media/a.mp4'}), false);
+  assert.equal(isVideoMedia({url: '/media/a.mp4'}), true);
 });
 
 test('image dimensions fit within the available area without changing the aspect ratio', () => {

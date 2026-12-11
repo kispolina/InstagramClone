@@ -63,6 +63,13 @@ export async function loadFeed(cursor = null, limit = 10) {
   return (await api(`/feed?${params.toString()}`)).data;
 }
 
+export async function loadReels(cursor = null, limit = 10) {
+  const params = new URLSearchParams();
+  if (cursor) params.append('cursor', cursor);
+  params.append('limit', String(limit));
+  return (await api(`/reels?${params.toString()}`)).data;
+}
+
 export async function loadUserPosts(username, cursor = null, limit = 30) {
   const params = new URLSearchParams();
   if (cursor) params.append('cursor', cursor);

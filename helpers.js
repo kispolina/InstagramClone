@@ -8,6 +8,12 @@ function isVideoUrl(url) {
   return VIDEO_EXT.test(url.split('#')[0].split('?')[0]);
 }
 
+function isVideoMedia(media) {
+  if (!media || typeof media !== 'object') return false;
+  if (typeof media.type === 'string') return media.type.toLowerCase() === 'video';
+  return media.type === 1 || (media.type == null && isVideoUrl(media.url));
+}
+
 function fitImageDimensions(imageWidth, imageHeight, maxWidth, maxHeight) {
   if (![imageWidth, imageHeight, maxWidth, maxHeight].every(value => Number.isFinite(value) && value > 0)) {
     return {width: maxWidth, height: maxHeight};
@@ -77,4 +83,4 @@ function mergeById(prev, next) {
   return prev.concat(next.filter(item => !seen.has(item.id) && seen.add(item.id)));
 }
 
-module.exports = {isVideoUrl, fitImageDimensions, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById};
+module.exports = {isVideoUrl, isVideoMedia, fitImageDimensions, timeAgo, toProfile, errorFromResponse, shouldDropSession, mergeById};

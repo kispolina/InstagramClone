@@ -294,7 +294,7 @@ function PhotoStep({onBack, onDone}) {
 
 const a = StyleSheet.create({
   back: {position: 'absolute', left: 16, zIndex: 2},
-  content: {flexGrow: 1, paddingHorizontal: 20},
+  content: {flexGrow: 1, paddingHorizontal: 20, width: '100%', maxWidth: 520, alignSelf: 'center'},
   body: {marginTop: 33, gap: 40},
   footer: {marginTop: 'auto', paddingTop: 24, gap: 25, alignItems: 'center', width: '100%'},
   footerInline: {marginTop: 24},

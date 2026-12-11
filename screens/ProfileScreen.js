@@ -8,11 +8,13 @@ import * as ImagePicker from 'expo-image-picker';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors} from '../theme';
 import {Button} from '../ui';
-import {isVideoUrl, mergeById} from '../helpers';
-import {loadProfile} from '../services/account';
+import {isVideoMedia, isVideoUrl, mergeById} from '../helpers';
+import {loadProfile, loadPublicProfile} from '../services/account';
 import {loadProfilePosts, saveProfile, uploadAvatar} from '../services/profile';
 import Avatar from '../components/Avatar';
 import ChangePasswordScreen from './ChangePasswordScreen';
+import FollowRequestsScreen from './FollowRequestsScreen';
+import UserListScreen from './UserListScreen';
 
 const GAP = 2;
 const HIGHLIGHTS = 3;
@@ -44,7 +46,7 @@ function Highlight({url, add = false}) {
 function GridItem({post, size, onPress}) {
   const media = post.media ?? [];
   const first = media[0]?.url;
-  const video = first ? isVideoUrl(first) : false;
+  const video = media.length > 0 && isVideoMedia(media[0]);
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -59,10 +61,10 @@ function GridItem({post, size, onPress}) {
   );
 }
 
-export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost, version = 0}) {
+export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost, onOpenProfile, postPatches = {}, version = 0}) {
   const insets = useSafeAreaInsets();
   const {width: winWidth} = useWindowDimensions();
-  const width = Math.min(winWidth, 430);
+  const width = Math.min(winWidth, 1000);
   const cell = Math.floor((width - GAP * 2) / 3);
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState(null); // null: ще вантажиться
@@ -72,6 +74,8 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
   const postsRequest = useRef(0);
   const [mode, setMode] = useState('view'); // view | edit
   const [menu, setMenu] = useState(false);
+  const [listKind, setListKind] = useState(null);
+  const [showRequests, setShowRequests] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const alive = useRef(true);
@@ -80,7 +84,8 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     setLoading(true);
     setError('');
     try {
-      const profile = await loadProfile();
+      const current = await loadProfile();
+      const profile = await loadPublicProfile(current.username);
       if (!alive.current) return;
       setUser(profile);
       onProfileChange(profile);
@@ -133,11 +138,31 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     onProfileChange(merged);
   }
 
+  async function refreshUser() {
+    try {
+      const updated = await loadPublicProfile(user.username);
+      applyUser(updated);
+    } catch (failure) {
+      setError(failure.message || 'Не вдалося оновити статистику профілю.');
+    }
+  }
+
   if (mode === 'password') {
     return (
       <View style={s.root}>
         <StatusBar barStyle="light-content" />
         <ChangePasswordScreen onBack={() => setMode('view')} onLogout={onLogout} />
+      </View>
+    );
+  }
+
+  if (showRequests) {
+    return (
+      <View style={s.root}>
+        <FollowRequestsScreen
+          onBack={() => setShowRequests(false)}
+          onChanged={refreshUser}
+        />
       </View>
     );
   }
@@ -176,7 +201,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{paddingTop: insets.top + 12, paddingBottom: 130}}>
+          contentContainerStyle={{paddingTop: insets.top + 12, paddingBottom: 130, width: '100%', maxWidth: 1000, alignSelf: 'center'}}>
           <View style={s.top}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Створити" onPress={onCreate} style={s.plusBtn}>
               <Ionicons name="add" size={24} color={colors.purple} />
@@ -204,16 +229,32 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
                 <Ionicons name="log-out-outline" size={20} color={colors.ink} />
                 <Text style={s.menuText}>Вийти</Text>
               </TouchableOpacity>
+              {!!user.isPrivate && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setMenu(false);
+                    setShowRequests(true);
+                  }}
+                  style={s.menuItem}>
+                  <Text style={s.menuText}>Запити на підписку</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
 
           <View style={s.head}>
             <Avatar size={86} photo={user.avatarUrl} ring />
             <View style={s.stats}>
-              {/* GET /users/me не віддає лічильників: пости рахуємо зі списку нижче, решта поки «—» */}
-              <Stat value={posts === null ? null : posts.length} label="Пости" />
-              <Stat value={null} label="Підписників" />
-              <Stat value={null} label="Підписок" />
+              <Stat value={user.postsCount} label="Пости" />
+              <TouchableOpacity accessibilityRole="button" onPress={() => setListKind('followers')} style={s.stat}>
+                <Text style={s.statValue}>{user.followersCount ?? '—'}</Text>
+                <Text style={s.statLabel}>Підписників</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setListKind('following')} style={s.stat}>
+                <Text style={s.statValue}>{user.followingCount ?? '—'}</Text>
+                <Text style={s.statLabel}>Підписок</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -259,7 +300,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
           )}
           {posts !== null && posts.length > 0 && (
             <View style={s.grid}>
-              {posts.map(post => <GridItem key={post.id} post={post} size={cell} onPress={onOpenPost} />)}
+              {posts.map(post => <GridItem key={post.id} post={{...post, ...postPatches[post.id]}} size={cell} onPress={onOpenPost} />)}
             </View>
           )}
           {!!postsCursor && !postsLoading && !postsError && (
@@ -268,6 +309,17 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
             </View>
           )}
         </ScrollView>
+      )}
+      {listKind && (
+        <UserListScreen
+          username={user.username}
+          kind={listKind}
+          onBack={() => setListKind(null)}
+          onOpenProfile={profile => {
+            setListKind(null);
+            onOpenProfile?.(profile);
+          }}
+        />
       )}
     </View>
   );
@@ -328,7 +380,7 @@ function EditProfile({user, onBack, onSaved}) {
     <ScrollView
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={[s.editPanel, {paddingTop: insets.top + 12}]}>
+      contentContainerStyle={[s.editPanel, {paddingTop: insets.top + 12, width: '100%', maxWidth: 760, alignSelf: 'center'}]}>
       <View style={s.editHeader}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Назад" onPress={onBack} disabled={busy} style={s.back}>
           <Ionicons name="chevron-back" size={18} color={colors.purple} />

@@ -66,7 +66,7 @@ export default function PostDetails({post: initial, onBack, onPostChanged, onPos
 
   useEffect(() => { refreshComments(); }, [refreshComments]);
 
-  const mediaWidth = Math.min(width, 430);
+  const mediaWidth = Math.min(width > 760 ? 860 : width, 860);
   const mediaHeight = Math.min(Math.round(mediaWidth * 1.5), Math.round(windowHeight * 0.72));
   const author = post.author ?? {};
   const media = post.media ?? [];
