@@ -14,6 +14,7 @@ import {loadProfilePosts, saveProfile, uploadAvatar} from '../services/profile';
 import Avatar from '../components/Avatar';
 import ChangePasswordScreen from './ChangePasswordScreen';
 import FollowRequestsScreen from './FollowRequestsScreen';
+import SettingsForm, {settingsInputStyle} from './SettingsForm';
 import UserListScreen from './UserListScreen';
 
 const GAP = 2;
@@ -329,7 +330,6 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
 }
 
 function EditProfile({user, onBack, onSaved}) {
-  const insets = useSafeAreaInsets();
   const active = useRef(false);
   const [draft, setDraft] = useState({...user, bio: user.bio ?? '', websiteUrl: user.websiteUrl ?? ''});
   const [busy, setBusy] = useState(false);
@@ -380,18 +380,7 @@ function EditProfile({user, onBack, onSaved}) {
   }
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={[s.editPanel, {paddingTop: insets.top + 12, width: '100%', maxWidth: 760, alignSelf: 'center'}]}>
-      <View style={s.editHeader}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Назад" onPress={onBack} disabled={busy} style={s.back}>
-          <Ionicons name="chevron-back" size={18} color={colors.purple} />
-        </TouchableOpacity>
-        <Text style={s.editTitle}>Змінити профіль</Text>
-        <View style={{width: 28}} />
-      </View>
-
+    <SettingsForm title="Змінити профіль" onBack={onBack} busy={busy}>
       <View style={s.editAvatar}>
         <Avatar size={96} photo={draft.avatarUrl} />
         <TouchableOpacity accessibilityRole="button" onPress={selectAvatar} disabled={busy} hitSlop={8}>
@@ -399,10 +388,20 @@ function EditProfile({user, onBack, onSaved}) {
         </TouchableOpacity>
       </View>
 
-      <Label text="Ім’я користувача"><TextInput accessibilityLabel="Ім’я користувача" autoCapitalize="none" style={s.input} {...input('username')} /></Label>
-      <Label text="Ім’я профілю"><TextInput accessibilityLabel="Ім’я профілю" style={s.input} {...input('displayName')} /></Label>
-      <Label text="Про себе"><TextInput accessibilityLabel="Про себе" multiline style={[s.input, s.multiline]} {...input('bio')} /></Label>
-      <Label text="Вебсайт"><TextInput accessibilityLabel="Вебсайт" autoCapitalize="none" keyboardType="url" style={s.input} {...input('websiteUrl')} /></Label>
+      <View style={s.fieldRow}>
+        <Label text="Ім’я користувача" style={s.nameField}>
+          <TextInput accessibilityLabel="Ім’я користувача" autoCapitalize="none" style={settingsInputStyle} {...input('username')} />
+        </Label>
+        <Label text="Ім’я профілю" style={s.nameField}>
+          <TextInput accessibilityLabel="Ім’я профілю" style={settingsInputStyle} {...input('displayName')} />
+        </Label>
+      </View>
+      <Label text="Про себе">
+        <TextInput accessibilityLabel="Про себе" multiline style={[settingsInputStyle, s.multiline]} {...input('bio')} />
+      </Label>
+      <Label text="Вебсайт">
+        <TextInput accessibilityLabel="Вебсайт" autoCapitalize="none" keyboardType="url" style={settingsInputStyle} {...input('websiteUrl')} />
+      </Label>
 
       <View style={s.privateRow}>
         <Text style={s.label}>Приватний профіль</Text>
@@ -419,13 +418,13 @@ function EditProfile({user, onBack, onSaved}) {
       {!error && !!saved && <Text accessibilityLiveRegion="polite" style={s.saved}>{saved}</Text>}
       {busy && <ActivityIndicator color={colors.white} />}
       <Button label="Зберегти профіль" onPress={save} disabled={busy} />
-    </ScrollView>
+    </SettingsForm>
   );
 }
 
-function Label({text, children}) {
+function Label({text, style, children}) {
   return (
-    <View style={{gap: 6}}>
+    <View style={[s.field, style]}>
       <Text style={s.label}>{text}</Text>
       {children}
     </View>
@@ -491,13 +490,11 @@ const s = StyleSheet.create({
   multi: {position: 'absolute', top: 6, right: 6},
   empty: {fontSize: 14, color: colors.white, textAlign: 'center', paddingHorizontal: 32, paddingTop: 32},
 
-  editPanel: {paddingHorizontal: 20, paddingBottom: 130, gap: 16},
-  editHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
-  editTitle: {fontSize: 16, fontWeight: '700', color: colors.white},
-  back: {width: 28, height: 28, borderRadius: 14, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center'},
-  editAvatar: {alignItems: 'center', gap: 8},
+  editAvatar: {alignSelf: 'flex-start', alignItems: 'center', gap: 8},
+  fieldRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 12},
+  field: {gap: 6, minWidth: 0},
+  nameField: {flexBasis: 240, flexGrow: 1, flexShrink: 1},
   label: {fontSize: 14, color: colors.white},
-  input: {backgroundColor: colors.white, color: colors.ink, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, fontSize: 14},
   multiline: {minHeight: 72, textAlignVertical: 'top'},
   privateRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   error: {fontSize: 13, color: colors.error},

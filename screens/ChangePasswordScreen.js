@@ -1,12 +1,11 @@
 import React, {useRef, useState} from 'react';
-import {ScrollView, StyleSheet, Text, TextInput} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Text, TextInput} from 'react-native';
 import {Button} from '../ui';
 import {colors} from '../theme';
 import {changePassword} from '../services/profile';
+import SettingsForm, {settingsInputStyle} from './SettingsForm';
 
 export default function ChangePasswordScreen({onBack, onLogout}) {
-  const insets = useSafeAreaInsets();
   const submitting = useRef(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -44,11 +43,7 @@ export default function ChangePasswordScreen({onBack, onLogout}) {
   }
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.container, {paddingTop: insets.top + 24}]}>
-      <Text style={styles.title}>Змінити пароль</Text>
-
+    <SettingsForm title="Змінити пароль" onBack={onBack} busy={busy} compact>
       <TextInput
         accessibilityLabel="Поточний пароль"
         placeholder="Поточний пароль"
@@ -58,7 +53,7 @@ export default function ChangePasswordScreen({onBack, onLogout}) {
         autoCapitalize="none"
         autoComplete="current-password"
         editable={!busy}
-        style={styles.input}
+        style={settingsInputStyle}
       />
       <TextInput
         accessibilityLabel="Новий пароль"
@@ -69,7 +64,7 @@ export default function ChangePasswordScreen({onBack, onLogout}) {
         autoCapitalize="none"
         autoComplete="new-password"
         editable={!busy}
-        style={styles.input}
+        style={settingsInputStyle}
       />
       <TextInput
         accessibilityLabel="Підтвердження нового пароля"
@@ -80,20 +75,12 @@ export default function ChangePasswordScreen({onBack, onLogout}) {
         autoCapitalize="none"
         autoComplete="new-password"
         editable={!busy}
-        style={styles.input}
+        style={settingsInputStyle}
       />
 
-      {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      {!!error && <Text accessibilityRole="alert" style={{color: colors.white}}>{error}</Text>}
 
       <Button label={busy ? 'Збереження…' : 'Зберегти пароль'} onPress={save} disabled={busy} />
-      <Button label="Назад" onPress={onBack} disabled={busy} />
-    </ScrollView>
+    </SettingsForm>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {paddingHorizontal: 20, paddingBottom: 130, gap: 12},
-  title: {fontSize: 24, fontWeight: '700', color: colors.white},
-  input: {backgroundColor: colors.white, color: colors.ink, borderRadius: 8, padding: 12},
-  error: {color: colors.white},
-});
