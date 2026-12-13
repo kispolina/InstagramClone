@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput,
-  TouchableOpacity, View, useWindowDimensions,
+  TouchableOpacity, View,
 } from 'react-native';
 import {Ionicons, MaterialCommunityIcons} from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -19,11 +19,11 @@ import UserListScreen from './UserListScreen';
 const GAP = 2;
 const HIGHLIGHTS = 3;
 
-function Stat({value, label}) {
+function Stat({value, label, wide}) {
   return (
     <View style={s.stat}>
-      <Text style={s.statValue}>{value ?? '—'}</Text>
-      <Text style={s.statLabel}>{label}</Text>
+      <Text style={[s.statValue, wide && s.statValueWide]}>{value ?? '—'}</Text>
+      <Text style={[s.statLabel, wide && s.statLabelWide]}>{label}</Text>
     </View>
   );
 }
@@ -63,9 +63,11 @@ function GridItem({post, size, onPress}) {
 
 export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost, onOpenProfile, postPatches = {}, version = 0}) {
   const insets = useSafeAreaInsets();
-  const {width: winWidth} = useWindowDimensions();
-  const width = Math.min(winWidth, 1000);
-  const cell = Math.floor((width - GAP * 2) / 3);
+  const [contentWidth, setContentWidth] = useState(0);
+  const [gridWidth, setGridWidth] = useState(0);
+  const wide = contentWidth >= 700;
+  // The desktop sidebar and content padding are outside the post grid.
+  const cell = Math.max(0, (gridWidth - GAP * 2) / 3);
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState(null); // null: ще вантажиться
   const [postsCursor, setPostsCursor] = useState(null);
@@ -185,7 +187,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     .filter(url => url && !isVideoUrl(url));
 
   return (
-    <View style={s.root}>
+    <View style={s.root} onLayout={event => setContentWidth(event.nativeEvent.layout.width)}>
       <StatusBar barStyle="light-content" />
       {!user ? (
         <View style={[s.center, s.state, {paddingTop: insets.top}]}>
@@ -200,14 +202,15 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
         </View>
       ) : (
         <ScrollView
+          style={s.scroll}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{paddingTop: insets.top + 12, paddingBottom: 130, width: '100%', maxWidth: 1000, alignSelf: 'center'}}>
-          <View style={s.top}>
+          contentContainerStyle={[s.content, wide && s.contentWide, {paddingTop: insets.top + (wide ? 32 : 12), paddingBottom: insets.bottom + (wide ? 40 : 130)}]}>
+          <View style={[s.top, wide && s.topWide]}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Створити" onPress={onCreate} style={s.plusBtn}>
               <Ionicons name="add" size={24} color={colors.purple} />
             </TouchableOpacity>
             <View style={s.nameRow}>
-              <Text numberOfLines={1} style={s.username}>{user.username}</Text>
+              <Text numberOfLines={1} style={[s.username, wide && s.usernameWide]}>{user.username}</Text>
               <Ionicons name="chevron-down" size={16} color={colors.white} />
             </View>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Меню" onPress={() => setMenu(v => !v)} hitSlop={8}>
@@ -243,24 +246,24 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
             </View>
           )}
 
-          <View style={s.head}>
-            <Avatar size={86} photo={user.avatarUrl} ring />
-            <View style={s.stats}>
-              <Stat value={user.postsCount} label="Пости" />
+          <View style={[s.head, wide && s.headWide]}>
+            <Avatar size={wide ? 120 : 86} photo={user.avatarUrl} ring />
+            <View style={[s.stats, wide && s.statsWide]}>
+              <Stat value={user.postsCount} label="Пости" wide={wide} />
               <TouchableOpacity accessibilityRole="button" onPress={() => setListKind('followers')} style={s.stat}>
-                <Text style={s.statValue}>{user.followersCount ?? '—'}</Text>
-                <Text style={s.statLabel}>Підписників</Text>
+                <Text style={[s.statValue, wide && s.statValueWide]}>{user.followersCount ?? '—'}</Text>
+                <Text style={[s.statLabel, wide && s.statLabelWide]}>Підписників</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" onPress={() => setListKind('following')} style={s.stat}>
-                <Text style={s.statValue}>{user.followingCount ?? '—'}</Text>
-                <Text style={s.statLabel}>Підписок</Text>
+                <Text style={[s.statValue, wide && s.statValueWide]}>{user.followingCount ?? '—'}</Text>
+                <Text style={[s.statLabel, wide && s.statLabelWide]}>Підписок</Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          <View style={s.about}>
-            {!!user.displayName && <Text style={s.displayName}>{user.displayName}</Text>}
-            {!!user.bio && <Text style={s.bio}>{user.bio}</Text>}
+          <View style={[s.about, wide && s.aboutWide]}>
+            {!!user.displayName && <Text style={[s.displayName, wide && s.displayNameWide]}>{user.displayName}</Text>}
+            {!!user.bio && <Text style={[s.bio, wide && s.bioWide]}>{user.bio}</Text>}
             {!!user.websiteUrl && <Text numberOfLines={1} style={s.link}>{user.websiteUrl}</Text>}
           </View>
 
@@ -270,7 +273,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
             {Array.from({length: HIGHLIGHTS}, (_, i) => <Highlight key={i} url={imageThumbs[i]} />)}
           </View>
 
-          <View style={s.actions}>
+          <View style={[s.actions, wide && s.actionsWide]}>
             <TouchableOpacity accessibilityRole="button" onPress={() => setMode('edit')} style={s.edit}>
               <Text style={s.editText}>Змінити профіль</Text>
             </TouchableOpacity>
@@ -299,8 +302,8 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
             <Text style={s.empty}>Дописів ще немає. Натисніть «+» і опублікуйте перший.</Text>
           )}
           {posts !== null && posts.length > 0 && (
-            <View style={s.grid}>
-              {posts.map(post => <GridItem key={post.id} post={{...post, ...postPatches[post.id]}} size={cell} onPress={onOpenPost} />)}
+            <View style={s.grid} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
+              {gridWidth > 0 && posts.map(post => <GridItem key={post.id} post={{...post, ...postPatches[post.id]}} size={cell} onPress={onOpenPost} />)}
             </View>
           )}
           {!!postsCursor && !postsLoading && !postsError && (
@@ -430,7 +433,20 @@ function Label({text, children}) {
 }
 
 const s = StyleSheet.create({
-  root: {flex: 1, backgroundColor: colors.purple},
+  root: {flex: 1, minWidth: 0, backgroundColor: colors.purple},
+  scroll: {flex: 1, minWidth: 0},
+  content: {width: '100%', maxWidth: 960, alignSelf: 'center'},
+  contentWide: {paddingHorizontal: 32},
+  topWide: {height: 48},
+  usernameWide: {fontSize: 22},
+  headWide: {gap: 40, marginTop: 28},
+  statsWide: {maxWidth: 480, justifyContent: 'space-between'},
+  statValueWide: {fontSize: 24},
+  statLabelWide: {fontSize: 14},
+  aboutWide: {marginTop: 20, gap: 6},
+  displayNameWide: {fontSize: 18},
+  bioWide: {fontSize: 15, lineHeight: 22},
+  actionsWide: {maxWidth: 460, marginTop: 24},
   fill: {...StyleSheet.absoluteFillObject},
   center: {alignItems: 'center', justifyContent: 'center'},
   state: {flex: 1, gap: 16, paddingHorizontal: 24},
