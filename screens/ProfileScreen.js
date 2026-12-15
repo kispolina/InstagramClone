@@ -14,6 +14,7 @@ import {loadProfilePosts, saveProfile, uploadAvatar} from '../services/profile';
 import Avatar from '../components/Avatar';
 import ChangePasswordScreen from './ChangePasswordScreen';
 import FollowRequestsScreen from './FollowRequestsScreen';
+import ProfileSettings from './ProfileSettings';
 import SettingsForm, {settingsInputStyle} from './SettingsForm';
 import UserListScreen from './UserListScreen';
 
@@ -77,10 +78,9 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
   const [postsLoading, setPostsLoading] = useState(false);
   const [postsError, setPostsError] = useState('');
   const postsRequest = useRef(0);
-  const [mode, setMode] = useState('view'); // view | edit
-  const [menu, setMenu] = useState(false);
+  const [mode, setMode] = useState('view');
+  const [settingsReturn, setSettingsReturn] = useState('view');
   const [listKind, setListKind] = useState(null);
-  const [showRequests, setShowRequests] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const alive = useRef(true);
@@ -156,16 +156,16 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     return (
       <View style={s.root}>
         <StatusBar barStyle="light-content" />
-        <ChangePasswordScreen onBack={() => setMode('view')} onLogout={onLogout} />
+        <ChangePasswordScreen onBack={() => setMode('account')} onLogout={onLogout} />
       </View>
     );
   }
 
-  if (showRequests) {
+  if (mode === 'requests') {
     return (
       <View style={s.root}>
         <FollowRequestsScreen
-          onBack={() => setShowRequests(false)}
+          onBack={() => setMode('privacy')}
           onChanged={refreshUser}
         />
       </View>
@@ -178,7 +178,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
         <StatusBar barStyle="light-content" />
         <EditProfile
           user={user}
-          onBack={() => setMode('view')}
+          onBack={() => setMode(settingsReturn)}
           onSaved={applyUser}
         />
       </View>
@@ -188,6 +188,34 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
   const imageThumbs = (posts ?? [])
     .map(post => post.media?.[0]?.url)
     .filter(url => url && !isVideoUrl(url));
+
+  if (mode !== 'view' && user) {
+    const parent = {
+      settings: 'view',
+      account: 'settings',
+      personal: 'settings',
+      privacy: 'personal',
+      saved: 'personal',
+      archive: 'personal',
+    };
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle="light-content" />
+        <ProfileSettings
+          key={mode}
+          page={mode}
+          user={user}
+          onOpen={page => {
+            if (page === 'edit') setSettingsReturn('account');
+            setMode(page);
+          }}
+          onBack={() => setMode(parent[mode])}
+          onSaved={applyUser}
+          onLogout={onLogout}
+        />
+      </View>
+    );
+  }
 
   const about = user && (
     <View style={[s.about, wide && s.aboutWide]}>
@@ -238,39 +266,10 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
               <Text numberOfLines={1} style={[s.username, wide && s.usernameWide]}>{user.username}</Text>
               <Ionicons name="chevron-down" size={16} color={colors.white} />
             </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Меню" onPress={() => setMenu(v => !v)} hitSlop={8}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Налаштування та дії" onPress={() => setMode('settings')} hitSlop={8}>
               <Ionicons name="menu" size={28} color={colors.white} />
             </TouchableOpacity>
           </View>
-          {menu && (
-            <View style={[s.menu, wide && s.menuWide]}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => {
-                  setMenu(false);
-                  setMode('password');
-                }}
-                style={s.menuItem}>
-                <Text style={s.menuText}>Змінити пароль</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" onPress={onLogout} style={s.menuItem}>
-                <Ionicons name="log-out-outline" size={20} color={colors.ink} />
-                <Text style={s.menuText}>Вийти</Text>
-              </TouchableOpacity>
-              {!!user.isPrivate && (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setMenu(false);
-                    setShowRequests(true);
-                  }}
-                  style={s.menuItem}>
-                  <Text style={s.menuText}>Запити на підписку</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
-
           <View style={[s.head, wide && s.headWide]}>
             <Avatar size={wide ? 112 : 86} photo={user.avatarUrl} ring />
             {wide ? (
@@ -289,7 +288,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
           </View>
 
           <View style={[s.actions, wide && s.actionsWide]}>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('edit')} style={s.edit}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setSettingsReturn('view'); setMode('edit'); }} style={s.edit}>
               <Text style={s.editText}>Змінити профіль</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Поділитися профілем" style={s.share}>
@@ -451,7 +450,6 @@ const s = StyleSheet.create({
   content: {width: '100%', maxWidth: 960, alignSelf: 'center'},
   contentWide: {paddingHorizontal: 32},
   topWide: {height: 48, paddingHorizontal: 0},
-  menuWide: {marginRight: 0},
   usernameWide: {fontSize: 22},
   headWide: {gap: 24, marginTop: 24, paddingHorizontal: 0},
   profileInfoWide: {flex: 1, minWidth: 0, gap: 14},
@@ -473,9 +471,6 @@ const s = StyleSheet.create({
   plusBtn: {width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center'},
   nameRow: {flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, paddingHorizontal: 12},
   username: {fontSize: 16, fontWeight: '600', color: colors.white},
-  menu: {alignSelf: 'flex-end', marginRight: 20, marginTop: 4, backgroundColor: colors.white, borderRadius: 8, paddingHorizontal: 12},
-  menuItem: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12},
-  menuText: {fontSize: 14, color: colors.ink},
 
   head: {flexDirection: 'row', alignItems: 'center', gap: 20, paddingHorizontal: 20, marginTop: 16},
   stats: {flex: 1, flexDirection: 'row', justifyContent: 'space-around'},
