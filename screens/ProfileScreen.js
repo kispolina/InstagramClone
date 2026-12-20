@@ -6,12 +6,13 @@ import {
 import {Ionicons, MaterialCommunityIcons} from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {colors} from '../theme';
+import {colors, desktopColors} from '../theme';
 import {Button} from '../ui';
 import {isVideoMedia, isVideoUrl, mergeById} from '../helpers';
 import {loadProfile, loadPublicProfile} from '../services/account';
 import {loadProfilePosts, saveProfile, uploadAvatar} from '../services/profile';
 import Avatar from '../components/Avatar';
+import {StoryRail} from '../components/Stories';
 import ChangePasswordScreen from './ChangePasswordScreen';
 import FollowRequestsScreen from './FollowRequestsScreen';
 import ProfileSettings from './ProfileSettings';
@@ -19,8 +20,7 @@ import SettingsForm, {settingsInputStyle} from './SettingsForm';
 import UserListScreen from './UserListScreen';
 
 const GAP = 2;
-const DESKTOP_GRID_GAP = 12;
-const HIGHLIGHTS = 3;
+const DESKTOP_GRID_GAP = 4;
 
 function Stat({value, label, wide}) {
   return (
@@ -31,12 +31,12 @@ function Stat({value, label, wide}) {
   );
 }
 
-function Highlight({url, add = false}) {
+function Highlight({url, add = false, wide = false}) {
   return (
     <View style={s.highlight}>
-      <View style={[s.highlightCircle, add && s.highlightAdd]}>
+      <View style={[s.highlightCircle, wide && s.highlightCircleWide, add && s.highlightAdd]}>
         {add
-          ? <Ionicons name="add" size={28} color={colors.white} />
+          ? <Ionicons name="add" size={wide ? 36 : 28} color={colors.white} />
           : url
             ? <Image source={{uri: url}} style={s.highlightImage} />
             : null}
@@ -56,22 +56,28 @@ function GridItem({post, size, onPress}) {
       accessibilityLabel="Відкрити допис"
       activeOpacity={0.85}
       onPress={() => onPress?.(post)}
-      style={{width: size, height: size, backgroundColor: 'rgba(255,255,255,0.12)'}}>
+      style={{width: size, height: size, backgroundColor: '#17121F', overflow: 'hidden'}}>
       {first && !video && <Image source={{uri: first}} style={s.fill} resizeMode="cover" />}
-      {video && <View style={[s.fill, s.center]}><Ionicons name="play" size={28} color={colors.white} /></View>}
+      {video && (
+        <View style={[s.fill, s.center]}>
+          {first ? <Image source={{uri: first}} style={s.fill} resizeMode="cover" /> : null}
+          <View style={s.videoShade} />
+          <View style={s.videoPlay}><Ionicons name="play" size={28} color={colors.white} /></View>
+        </View>
+      )}
       {media.length > 1 && <Ionicons name="copy-outline" size={16} color={colors.white} style={s.multi} />}
     </TouchableOpacity>
   );
 }
 
-export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOpenPost, onOpenProfile, postPatches = {}, version = 0}) {
+export default function ProfileScreen({desktop: desktopLayout, onProfileChange, onLogout, onCreate, onOpenPost, onOpenProfile, stories = [], onCreateStory, onOpenStories, settingsRequest, onSettingsHandled, postPatches = {}, version = 0}) {
   const insets = useSafeAreaInsets();
-  const [contentWidth, setContentWidth] = useState(0);
   const [gridWidth, setGridWidth] = useState(0);
-  const wide = contentWidth >= 700;
+  const wide = desktopLayout;
   // The desktop sidebar and content padding are outside the post grid.
   const gridGap = wide ? DESKTOP_GRID_GAP : GAP;
-  const cell = Math.max(0, (gridWidth - gridGap * 2) / 3);
+  const gridColumns = wide ? 4 : 3;
+  const cell = Math.max(0, (gridWidth - gridGap * (gridColumns - 1)) / gridColumns);
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState(null); // null: ще вантажиться
   const [postsCursor, setPostsCursor] = useState(null);
@@ -127,6 +133,13 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
     return () => { alive.current = false; };
   }, []);
 
+  useEffect(() => {
+    if (settingsRequest) {
+      setMode('settings');
+      onSettingsHandled?.();
+    }
+  }, [settingsRequest, onSettingsHandled]);
+
   const username = user?.username;
 
   useEffect(() => {
@@ -154,7 +167,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
 
   if (mode === 'password') {
     return (
-      <View style={s.root}>
+      <View style={[s.root, wide && s.rootWide]}>
         <StatusBar barStyle="light-content" />
         <ChangePasswordScreen onBack={() => setMode('account')} onLogout={onLogout} />
       </View>
@@ -163,7 +176,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
 
   if (mode === 'requests') {
     return (
-      <View style={s.root}>
+      <View style={[s.root, wide && s.rootWide]}>
         <FollowRequestsScreen
           onBack={() => setMode('privacy')}
           onChanged={refreshUser}
@@ -174,7 +187,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
 
   if (mode === 'edit' && user) {
     return (
-      <View style={s.root}>
+      <View style={[s.root, wide && s.rootWide]}>
         <StatusBar barStyle="light-content" />
         <EditProfile
           user={user}
@@ -199,7 +212,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
       archive: 'personal',
     };
     return (
-      <View style={s.root}>
+      <View style={[s.root, wide && s.rootWide]}>
         <StatusBar barStyle="light-content" />
         <ProfileSettings
           key={mode}
@@ -212,6 +225,10 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
           onBack={() => setMode(parent[mode])}
           onSaved={applyUser}
           onLogout={onLogout}
+          onOpenPost={post => {
+            setMode('view');
+            onOpenPost?.(post);
+          }}
         />
       </View>
     );
@@ -240,7 +257,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
   );
 
   return (
-    <View style={s.root} onLayout={event => setContentWidth(event.nativeEvent.layout.width)}>
+    <View style={[s.root, wide && s.rootWide]}>
       <StatusBar barStyle="light-content" />
       {!user ? (
         <View style={[s.center, s.state, {paddingTop: insets.top}]}>
@@ -257,7 +274,7 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
         <ScrollView
           style={s.scroll}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[s.content, wide && s.contentWide, {paddingTop: insets.top + (wide ? 32 : 12), paddingBottom: insets.bottom + (wide ? 40 : 130)}]}>
+          contentContainerStyle={[s.content, wide && s.contentWide, {paddingTop: insets.top + (wide ? 64 : 12), paddingBottom: insets.bottom + (wide ? 40 : 130)}]}>
           <View style={[s.top, wide && s.topWide]}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Створити" onPress={onCreate} style={s.plusBtn}>
               <Ionicons name="add" size={24} color={colors.purple} />
@@ -271,23 +288,36 @@ export default function ProfileScreen({onProfileChange, onLogout, onCreate, onOp
             </TouchableOpacity>
           </View>
           <View style={[s.head, wide && s.headWide]}>
-            <Avatar size={wide ? 112 : 86} photo={user.avatarUrl} ring />
+            <Avatar size={wide ? 152 : 86} photo={user.avatarUrl} ring={!wide} />
             {wide ? (
               <View style={s.profileInfoWide}>
-                {about}
+                <View style={s.profileTitleRow}>
+                  <Text numberOfLines={1} style={[s.username, s.usernameWide]}>{user.username}</Text>
+                  <Ionicons name="checkmark-circle" size={20} color="#1DA1F2" />
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Налаштування профілю" onPress={() => setMode('settings')} style={s.settingsButtonWide}>
+                    <Ionicons name="ellipsis-horizontal" size={22} color={colors.white} />
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" onPress={() => { setSettingsReturn('view'); setMode('edit'); }} style={s.editWide}>
+                    <Text style={s.editText}>Змінити профіль</Text>
+                  </TouchableOpacity>
+                </View>
                 {stats}
+                {about}
               </View>
             ) : stats}
           </View>
           {!wide && about}
 
-          {/* Заглушки «Нове»: в API немає добірок */}
-          <View style={[s.highlights, wide && s.highlightsWide]}>
-            <Highlight add />
-            {Array.from({length: HIGHLIGHTS}, (_, i) => <Highlight key={i} url={imageThumbs[i]} />)}
-          </View>
+          <StoryRail
+            stories={stories}
+            photo={user.avatarUrl}
+            onCreate={onCreateStory}
+            onOpen={onOpenStories}
+            dark
+            compact={wide}
+          />
 
-          <View style={[s.actions, wide && s.actionsWide]}>
+          <View style={[s.actions, wide && s.actionsWide, wide && {display: 'none'}]}>
             <TouchableOpacity accessibilityRole="button" onPress={() => { setSettingsReturn('view'); setMode('edit'); }} style={s.edit}>
               <Text style={s.editText}>Змінити профіль</Text>
             </TouchableOpacity>
@@ -446,23 +476,29 @@ function Label({text, style, children}) {
 
 const s = StyleSheet.create({
   root: {flex: 1, minWidth: 0, backgroundColor: colors.purple},
+  rootWide: {backgroundColor: desktopColors.background},
   scroll: {flex: 1, minWidth: 0},
   content: {width: '100%', maxWidth: 960, alignSelf: 'center'},
-  contentWide: {paddingHorizontal: 32},
-  topWide: {height: 48, paddingHorizontal: 0},
+  contentWide: {maxWidth: 935, width: '100%', paddingHorizontal: 0},
+  topWide: {display: 'none'},
   usernameWide: {fontSize: 22},
-  headWide: {gap: 24, marginTop: 24, paddingHorizontal: 0},
-  profileInfoWide: {flex: 1, minWidth: 0, gap: 14},
-  statsWide: {flex: 0, justifyContent: 'flex-start', gap: 24},
+  headWide: {gap: 76, marginTop: 0, paddingHorizontal: 38},
+  profileInfoWide: {flex: 1, minWidth: 0, gap: 16},
+  profileTitleRow: {flexDirection: 'row', alignItems: 'center', gap: 16},
+  settingsButtonWide: {paddingHorizontal: 4},
+  editWide: {height: 38, paddingHorizontal: 16, borderRadius: 10, backgroundColor: desktopColors.surface, alignItems: 'center', justifyContent: 'center'},
+  statsWide: {flex: 0, justifyContent: 'flex-start', gap: 32},
   statValueWide: {fontSize: 24},
   statLabelWide: {fontSize: 14},
   aboutWide: {marginTop: 0, paddingHorizontal: 0, gap: 4},
   displayNameWide: {fontSize: 18},
   bioWide: {fontSize: 15, lineHeight: 22},
-  highlightsWide: {paddingHorizontal: 0, marginTop: 20},
+  highlightsWide: {paddingHorizontal: 38, marginTop: 32, gap: 30},
   actionsWide: {width: 280, paddingHorizontal: 0, marginTop: 16},
   tabsWide: {marginTop: 22, marginBottom: 12},
   fill: {...StyleSheet.absoluteFillObject},
+  videoShade: {...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.18)'},
+  videoPlay: {width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(0,0,0,0.48)', alignItems: 'center', justifyContent: 'center'},
   center: {alignItems: 'center', justifyContent: 'center'},
   state: {flex: 1, gap: 16, paddingHorizontal: 24},
   stateText: {fontSize: 14, color: colors.white, textAlign: 'center'},
@@ -486,6 +522,7 @@ const s = StyleSheet.create({
   highlights: {flexDirection: 'row', gap: 16, paddingHorizontal: 20, marginTop: 16},
   highlight: {alignItems: 'center', gap: 4},
   highlightCircle: {width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: colors.white, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
+  highlightCircleWide: {width: 82, height: 82, borderRadius: 41},
   highlightAdd: {borderColor: 'rgba(255,255,255,0.7)', backgroundColor: 'transparent'},
   highlightImage: {width: '100%', height: '100%'},
   highlightLabel: {fontSize: 12, color: colors.white},

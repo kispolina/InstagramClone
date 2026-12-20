@@ -1,36 +1,7 @@
-import {Platform} from 'react-native';
 import {api} from './api';
+import {createPost} from './postUpload';
 
-const IMAGE_TYPES = {
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-};
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-
-function appendImage(form, field, asset) {
-  const name = asset.file?.name || asset.fileName || asset.uri.split('/').pop()?.split(/[?#]/)[0];
-  const extension = name?.split('.').pop()?.toLowerCase();
-  const mimeType = asset.file?.type || asset.mimeType || IMAGE_TYPES[extension];
-  if (!Object.values(IMAGE_TYPES).includes(mimeType)) {
-    throw new Error('Оберіть зображення JPEG, PNG або WebP.');
-  }
-  if ((asset.file?.size ?? asset.fileSize) > MAX_IMAGE_BYTES) {
-    throw new Error('Розмір кожного зображення має бути до 5 МБ.');
-  }
-  if (Platform.OS === 'web') {
-    if (!asset.file) throw new Error('Не вдалося прочитати зображення. Оберіть його повторно.');
-    const file = asset.file.type ? asset.file : new File([asset.file], name, {type: mimeType});
-    form.append(field, file);
-  } else {
-    form.append(field, {
-      uri: asset.uri,
-      type: mimeType,
-      name: name?.includes('.') ? name : 'image.' + mimeType.split('/')[1],
-    });
-  }
-}
+export {createPost};
 
 export async function saveProfile(profile) {
   const response = await api('/users/me', {
@@ -57,14 +28,6 @@ export async function readFeed(cursor) {
   return (await api('/feed' + query)).data;
 }
 
-export async function createPost(caption, assets) {
-  if (!assets.length || assets.length > 10) throw new Error('Оберіть від 1 до 10 фото.');
-  const form = new FormData();
-  form.append('caption', caption.trim());
-  for (const asset of assets) appendImage(form, 'files', asset);
-  await api('/posts', {method: 'POST', form});
-}
-
 export async function updatePost(id, caption) {
   return (await api('/posts/' + encodeURIComponent(id), {
     method: 'PUT',
@@ -82,6 +45,20 @@ export async function likePost(id) {
 
 export async function unlikePost(id) {
   return (await api(`/posts/${encodeURIComponent(id)}/like`, {method: 'DELETE'})).data;
+}
+
+export async function savePost(id) {
+  return (await api(`/posts/${encodeURIComponent(id)}/save`, {method: 'POST'})).data;
+}
+
+export async function unsavePost(id) {
+  return (await api(`/posts/${encodeURIComponent(id)}/save`, {method: 'DELETE'})).data;
+}
+
+export async function loadSavedPosts(cursor = null, limit = 20) {
+  const params = new URLSearchParams({limit: String(limit)});
+  if (cursor) params.set('cursor', cursor);
+  return (await api(`/users/me/saved?${params.toString()}`)).data;
 }
 
 export async function followUser(username) {

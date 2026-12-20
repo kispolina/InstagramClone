@@ -66,8 +66,9 @@ export default function PostDetails({post: initial, onBack, onPostChanged, onPos
 
   useEffect(() => { refreshComments(); }, [refreshComments]);
 
-  const mediaWidth = Math.min(width > 760 ? 860 : width, 860);
-  const mediaHeight = Math.min(Math.round(mediaWidth * 1.5), Math.round(windowHeight * 0.72));
+  const desktop = width >= 960;
+  const mediaWidth = desktop ? 1120 : Math.max(0, width);
+  const mediaHeight = desktop ? windowHeight - 140 : Math.round(windowHeight * 0.72);
   const author = post.author ?? {};
   const media = post.media ?? [];
 
@@ -184,15 +185,15 @@ export default function PostDetails({post: initial, onBack, onPostChanged, onPos
 
         {media.length > 0 && (
           <View style={{alignItems: 'center'}}>
-            <PostMedia media={media} width={mediaWidth} height={mediaHeight} interactive />
+            <PostMedia media={media} width={mediaWidth} height={mediaHeight} interactive fit="contain" />
           </View>
         )}
 
         <View style={s.body}>
           <View style={s.likeRow}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={post.isLiked ? 'Прибрати вподобайку' : 'Подобається'} disabled={likeBusy} onPress={toggleLike} style={s.likeButton}>
-              <Ionicons name={post.isLiked ? 'heart' : 'heart-outline'} size={24} color={post.isLiked ? colors.pink : colors.purple} />
-              <Text style={s.likesCount}>{post.likesCount ?? 0}</Text>
+              <Ionicons name={post.isLiked ? 'heart' : 'heart-outline'} size={24} color={colors.white} />
+              <Text style={[s.likesCount, {color: colors.white}]}>{post.likesCount ?? 0}</Text>
             </TouchableOpacity>
             {!!post.isMine && !editCaption && (
               <TouchableOpacity accessibilityRole="button" onPress={() => { setCaptionDraft(post.caption ?? ''); setEditCaption(true); setActionError(''); }}>

@@ -5,6 +5,7 @@ import {colors} from '../theme';
 import {loadReels} from '../services/account';
 import {likePost, unlikePost} from '../services/social';
 import {VideoSlide} from '../components/PostMedia';
+import Avatar from '../components/Avatar';
 
 const PAGE_SIZE = 8;
 
@@ -16,23 +17,29 @@ function videoFor(post) {
   )?.url;
 }
 
-export default function ReelsScreen({visible, version = 0, onOpenPost, onOpenProfile, onPostChanged, postPatches = {}}) {
+export default function ReelsScreen({visible, desktop: desktopLayout, stories = [], storyPhoto, onCreateStory, onOpenStories, version = 0, onOpenPost, onOpenProfile, onPostChanged, postPatches = {}}) {
   const {width, height} = useWindowDimensions();
+  const desktop = desktopLayout && width >= 960;
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+  const [mode, setMode] = useState('yunos');
   const busy = useRef(false);
   const generation = useRef(0);
   const loaded = useRef(false);
   const versionRef = useRef(version);
   const patchesRef = useRef(postPatches);
   patchesRef.current = postPatches;
-  const pageHeight = Math.max(360, height - 108);
-  const videoWidth = Math.min(width - 32, 560);
-  const videoHeight = Math.min(pageHeight - 20, videoWidth * 16 / 9);
+  const pageHeight = desktop ? Math.max(360, height - 112) : Math.max(360, height - 108);
+  const videoWidth = desktop
+    ? 470
+    : Math.min(width - 32, 560);
+  const videoHeight = desktop
+    ? Math.min(780, height - 244)
+    : Math.min(pageHeight - 20, videoWidth * 16 / 9);
 
   const loadFirst = useCallback(async () => {
     const request = ++generation.current;
@@ -99,22 +106,41 @@ export default function ReelsScreen({visible, version = 0, onOpenPost, onOpenPro
   }
 
   return (
-    <View style={s.root}>
+    <View style={[s.root, desktop && s.rootDesktop]}>
       <View style={s.header}>
-        <Text accessibilityRole="header" style={s.title}>Reels</Text>
+        {desktop ? (
+          <View style={s.desktopToggle}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('yunos')} style={[s.toggleButton, mode === 'yunos' && s.toggleButtonActive]}>
+              <Text style={[s.toggleText, mode === 'yunos' && s.toggleTextActive]}>Відео Yunos</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('friends')} style={[s.toggleButton, mode === 'friends' && s.toggleButtonActive]}>
+              <Text style={[s.toggleText, mode === 'friends' && s.toggleTextActive]}>Друзі</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text accessibilityRole="header" style={s.title}>Reels</Text>
+        )}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={stories.length ? 'Переглянути мої історії' : 'Створити історію'}
+          onPress={stories.length ? () => onOpenStories?.(stories, 0) : onCreateStory}
+          style={s.storyButton}>
+          <Avatar size={38} photo={storyPhoto} ring={stories.length > 0} />
+          {!stories.length && <View style={s.storyPlus}><Ionicons name="add" size={11} color={colors.white} /></View>}
+        </TouchableOpacity>
       </View>
       {loading ? (
-        <View style={s.state}><ActivityIndicator size="large" color={colors.purple} /></View>
+        <View style={s.state}><ActivityIndicator size="large" color={desktop ? colors.lime : colors.purple} /></View>
       ) : error && posts.length === 0 ? (
         <View style={s.state}>
-          <Text style={s.message}>{error}</Text>
-          <TouchableOpacity accessibilityRole="button" onPress={loadFirst}><Text style={s.retry}>Повторити</Text></TouchableOpacity>
+          <Text style={[s.message, desktop && s.messageDesktop]}>{error}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={loadFirst}><Text style={[s.retry, desktop && s.retryDesktop]}>Повторити</Text></TouchableOpacity>
         </View>
       ) : posts.length === 0 ? (
         <View style={s.state}>
-          <Ionicons name="videocam-outline" size={40} color={colors.mutedText} />
-          <Text style={s.message}>{cursor ? 'У цій сторінці відео немає.' : 'Відео поки немає.'}</Text>
-          {!!cursor && <TouchableOpacity accessibilityRole="button" onPress={loadMore}><Text style={s.retry}>Завантажити ще</Text></TouchableOpacity>}
+          <Ionicons name="videocam-outline" size={40} color={desktop ? colors.white : colors.mutedText} />
+          <Text style={[s.message, desktop && s.messageDesktop]}>{cursor ? 'У цій сторінці відео немає.' : 'Відео поки немає.'}</Text>
+          {!!cursor && <TouchableOpacity accessibilityRole="button" onPress={loadMore}><Text style={[s.retry, desktop && s.retryDesktop]}>Завантажити ще</Text></TouchableOpacity>}
         </View>
       ) : (
         <>
@@ -125,6 +151,7 @@ export default function ReelsScreen({visible, version = 0, onOpenPost, onOpenPro
             renderItem={({item, index}) => (
               <Reel
                 post={item}
+                desktop={desktop}
                 active={visible && index === activeIndex}
                 width={videoWidth}
                 pageHeight={pageHeight}
@@ -145,7 +172,7 @@ export default function ReelsScreen({visible, version = 0, onOpenPost, onOpenPro
             }}
             onEndReached={loadMore}
             onEndReachedThreshold={0.25}
-            ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.purple} style={{padding: 20}} /> : null}
+            ListFooterComponent={loadingMore ? <ActivityIndicator color={desktop ? colors.lime : colors.purple} style={{padding: 20}} /> : null}
             showsVerticalScrollIndicator={false}
           />
         </>
@@ -154,7 +181,7 @@ export default function ReelsScreen({visible, version = 0, onOpenPost, onOpenPro
   );
 }
 
-function Reel({post, active, width, pageHeight, videoHeight, onLike, onOpenPost, onOpenProfile}) {
+function Reel({post, active, desktop, width, pageHeight, videoHeight, onLike, onOpenPost, onOpenProfile}) {
   const [liked, setLiked] = useState(!!post.isLiked);
   const [likesCount, setLikesCount] = useState(post.likesCount ?? 0);
   const [busy, setBusy] = useState(false);
@@ -184,10 +211,10 @@ function Reel({post, active, width, pageHeight, videoHeight, onLike, onOpenPost,
   }
 
   return (
-    <View style={[s.page, {height: pageHeight}]}>
-      <View style={[s.videoFrame, {width, height: videoHeight}]}>
+    <View style={[s.page, desktop && s.pageDesktop, {height: pageHeight}]}>
+      <View style={[s.videoFrame, desktop && s.videoFrameDesktop, {width, height: videoHeight}]}>
         <VideoSlide key={post.id} url={mediaUrl} active={active} box={{width: '100%', height: '100%'}} />
-        <View pointerEvents="box-none" style={s.actions}>
+        <View pointerEvents="box-none" style={[s.actions, desktop && s.actionsDesktop]}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={liked ? 'Прибрати вподобайку' : 'Подобається'} disabled={busy} onPress={toggleLike} style={s.action}>
             <Ionicons name={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? colors.pink : colors.white} />
             <Text style={s.actionLabel}>{likesCount}</Text>
@@ -211,11 +238,23 @@ function Reel({post, active, width, pageHeight, videoHeight, onLike, onOpenPost,
 
 const s = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.page},
+  rootDesktop: {backgroundColor: colors.purple},
   header: {height: 56, alignItems: 'center', justifyContent: 'center'},
+  desktopToggle: {height: 44, flexDirection: 'row', alignItems: 'center', gap: 8},
+  toggleButton: {height: 44, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 22},
+  toggleButtonActive: {backgroundColor: 'rgba(255,255,255,0.12)'},
+  toggleText: {fontSize: 20, color: 'rgba(255,255,255,0.72)', fontWeight: '700'},
+  toggleTextActive: {color: colors.white},
+  storyButton: {position: 'absolute', right: 16, top: 8},
+  storyPlus: {position: 'absolute', right: 0, bottom: 0, width: 16, height: 16, borderRadius: 8, backgroundColor: '#1A7BFF', borderWidth: 1, borderColor: colors.white, alignItems: 'center', justifyContent: 'center'},
   title: {fontSize: 20, fontWeight: '700', color: colors.ink},
+  titleDesktop: {color: colors.white},
   page: {width: '100%', alignItems: 'center', justifyContent: 'center', paddingBottom: 8},
+  pageDesktop: {paddingRight: 80, paddingBottom: 0},
   videoFrame: {position: 'relative', overflow: 'hidden', borderRadius: 16, backgroundColor: '#111'},
+  videoFrameDesktop: {overflow: 'visible'},
   actions: {position: 'absolute', right: 12, bottom: 94, gap: 20, alignItems: 'center'},
+  actionsDesktop: {right: -76, bottom: 94},
   action: {alignItems: 'center', gap: 4, padding: 6},
   actionLabel: {fontSize: 12, color: colors.white, textShadowColor: '#000', textShadowRadius: 5},
   caption: {position: 'absolute', left: 16, right: 72, bottom: 16, gap: 5},
@@ -223,7 +262,9 @@ const s = StyleSheet.create({
   captionText: {fontSize: 13, color: colors.white, textShadowColor: '#000', textShadowRadius: 5},
   state: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24},
   message: {fontSize: 14, color: colors.mutedText, textAlign: 'center'},
+  messageDesktop: {color: colors.white},
   retry: {fontSize: 14, fontWeight: '600', color: colors.purple},
+  retryDesktop: {color: colors.lime},
   inlineError: {paddingVertical: 8, color: colors.error, textAlign: 'center'},
   likeError: {position: 'absolute', right: 12, bottom: 76, maxWidth: 180, color: colors.error, textAlign: 'right', textShadowColor: '#000', textShadowRadius: 5},
 });

@@ -17,3 +17,11 @@ export const colors = {
   page: '#FAFAFA',
   sheetRow: '#EBEBFC',
 };
+
+export const desktopColors = {
+  background: '#0D0915',
+  sidebar: '#100B1D',
+  surface: '#1B1627',
+  border: '#2A2535',
+  muted: '#A8A0B7',
+};

@@ -7,13 +7,16 @@ import {fitImageDimensions, isVideoMedia} from '../helpers';
 
 // Карусель фото й відео. У стрічці відео запускається явним натисканням;
 // на екрані допису й у Reels відтворення активується автоматично.
-export default function PostMedia({media, width, height, interactive = false, playable = false, active = true, onPress}) {
+export default function PostMedia({media, width, height, interactive = false, playable = false, active = true, fit = 'cover', onPress}) {
   const [index, setIndex] = useState(0);
   const [imageSizes, setImageSizes] = useState({});
+  const [videoSizes, setVideoSizes] = useState({});
   const many = media.length > 1;
   const activeMedia = media[index];
-  const activeSize = activeMedia && imageSizes[activeMedia.url];
-  const activeLayout = activeSize && !isVideoMedia(activeMedia)
+  const activeSize = activeMedia && (isVideoMedia(activeMedia)
+    ? videoSizes[activeMedia.url]
+    : imageSizes[activeMedia.url]);
+  const activeLayout = activeSize
     ? fitImageDimensions(activeSize.width, activeSize.height, width, height)
     : {width, height};
   return (
@@ -43,9 +46,15 @@ export default function PostMedia({media, width, height, interactive = false, pl
                 if (current?.width === size.width && current?.height === size.height) return previous;
                 return {...previous, [item.url]: size};
               })}
+              onVideoSize={size => setVideoSizes(previous => {
+                const current = previous[item.url];
+                if (current?.width === size.width && current?.height === size.height) return previous;
+                return {...previous, [item.url]: size};
+              })}
               active={active && i === index}
               interactive={interactive}
               playable={playable}
+              fit={fit}
               onPress={onPress}
             />
           )}
@@ -61,11 +70,11 @@ export default function PostMedia({media, width, height, interactive = false, pl
   );
 }
 
-function Slide({item, width, height, maxHeight, imageSize, onImageLoad, active, interactive, playable, onPress}) {
+function Slide({item, width, height, maxHeight, imageSize, onImageLoad, onVideoSize, active, interactive, playable, fit, onPress}) {
   const box = {width, height};
   if (isVideoMedia(item)) {
     if (interactive || playable) {
-      return <VideoSlide url={item.url} active={active} box={box} autoplay={interactive} tapToPlay={playable} />;
+      return <VideoSlide url={item.url} active={active} box={box} autoplay={interactive} tapToPlay={playable} contentFit={fit} onSize={onVideoSize} />;
     }
     return (
       <TouchableOpacity activeOpacity={0.9} onPress={onPress} disabled={!onPress} style={[s.dark, box]} accessibilityLabel="Відео">
@@ -76,10 +85,10 @@ function Slide({item, width, height, maxHeight, imageSize, onImageLoad, active, 
   const imageLayout = imageSize
     ? fitImageDimensions(imageSize.width, imageSize.height, width, maxHeight)
     : {width, height: maxHeight};
-  return <ImageSlide url={item.url} box={box} imageLayout={imageLayout} onImageLoad={onImageLoad} onPress={onPress} />;
+  return <ImageSlide url={item.url} box={box} imageLayout={imageLayout} fit={fit} onImageLoad={onImageLoad} onPress={onPress} />;
 }
 
-function ImageSlide({url, box, imageLayout, onImageLoad, onPress}) {
+function ImageSlide({url, box, imageLayout, fit, onImageLoad, onPress}) {
   const [failed, setFailed] = useState(false);
   return (
     <TouchableOpacity activeOpacity={onPress ? 0.9 : 1} onPress={onPress} disabled={!onPress} style={[s.imageSlide, box]}>
@@ -87,8 +96,8 @@ function ImageSlide({url, box, imageLayout, onImageLoad, onPress}) {
         ? <Ionicons name="image-outline" size={48} color={colors.mutedText} />
         : <Image
           source={{uri: url}}
-          style={imageLayout}
-          resizeMode="contain"
+          style={box}
+          resizeMode={fit}
           onLoad={({nativeEvent}) => {
             const source = nativeEvent && nativeEvent.source;
             if (source && source.width > 0 && source.height > 0) {
@@ -101,16 +110,21 @@ function ImageSlide({url, box, imageLayout, onImageLoad, onPress}) {
   );
 }
 
-export function VideoSlide({url, active, box, autoplay = true, tapToPlay = false}) {
+export function VideoSlide({url, active, box, autoplay = true, tapToPlay = false, contentFit = 'cover', onSize}) {
   const player = useVideoPlayer(url, p => { p.loop = true; });
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const hasPlayed = useRef(false);
 
   useEffect(() => {
-    const sub = player.addListener('statusChange', ({status}) => setFailed(status === 'error'));
+    const sub = player.addListener('statusChange', ({status}) => {
+      setFailed(status === 'error');
+      const track = player.videoTrack;
+      const size = track?.size ?? player.availableVideoTracks?.[0]?.size;
+      if (size?.width > 0 && size?.height > 0) onSize?.({width: size.width, height: size.height});
+    });
     return () => sub.remove();
-  }, [player]);
+  }, [player, onSize]);
 
   // Вихід із видимої області завжди скидає позицію: при поверненні відео починається спочатку.
   useEffect(() => {
@@ -151,7 +165,7 @@ export function VideoSlide({url, active, box, autoplay = true, tapToPlay = false
   }
   return (
     <View style={[s.video, box]}>
-      <VideoView player={player} style={box} nativeControls={!tapToPlay} contentFit="contain" />
+      <VideoView player={player} style={box} nativeControls={!tapToPlay} contentFit={contentFit} />
       {tapToPlay && (
         <TouchableOpacity
           accessibilityRole="button"
@@ -169,8 +183,8 @@ export function VideoSlide({url, active, box, autoplay = true, tapToPlay = false
 }
 
 const s = StyleSheet.create({
-  frame: {borderRadius: 8, overflow: 'hidden', backgroundColor: colors.page},
-  imageSlide: {backgroundColor: colors.page, alignItems: 'center', justifyContent: 'center'},
+  frame: {borderRadius: 10, overflow: 'hidden', backgroundColor: colors.white},
+  imageSlide: {backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
   dark: {backgroundColor: '#111', alignItems: 'center', justifyContent: 'center', gap: 8},
   video: {backgroundColor: '#111', alignItems: 'center', justifyContent: 'center'},
   videoToggle: {position: 'absolute', top: 12, right: 12, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center'},

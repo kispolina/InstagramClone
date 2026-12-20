@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Image, Pressable, StyleSheet} from 'react-native';
+import {View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Image, Pressable, StyleSheet, useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -17,6 +17,41 @@ const pad = n => String(n).padStart(2, '0');
 
 function Screen({onBack, footer, children, notice, inline = false}) {
   const insets = useSafeAreaInsets();
+  const {width} = useWindowDimensions();
+  const desktop = width >= 960;
+  const content = (
+    <>
+      <Logo style={{marginTop: desktop ? 0 : 19}} />
+      <View style={a.body}>{children}</View>
+      {!!notice && <Text accessibilityLiveRegion="polite" style={notice.error ? a.noticeError : a.notice}>{notice.text}</Text>}
+      {!!footer && <View style={[a.footer, inline && a.footerInline]}>{footer}</View>}
+    </>
+  );
+
+  if (desktop) {
+    return (
+      <KeyboardAvoidingView style={a.desktopRoot} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={a.desktopVisual}>
+          <Text style={a.desktopBrand}>YUNO</Text>
+          <Text style={a.desktopVisualTitle}>Твій вайб,{'\n'}твої люди</Text>
+          <Text style={a.desktopVisualText}>Творимо без рамок</Text>
+          <View pointerEvents="none" style={a.desktopOrb} />
+          <View pointerEvents="none" style={a.desktopOrbSmall} />
+        </View>
+        <View style={a.desktopFormArea}>
+          {onBack && (
+            <TouchableOpacity accessibilityLabel="Назад" onPress={onBack} hitSlop={12} style={[a.back, a.desktopBack, {top: 28}]}>
+              <Ionicons name="chevron-back" size={24} color={colors.white} />
+            </TouchableOpacity>
+          )}
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={a.desktopFormContent}>
+            <View style={a.desktopCard}>{content}</View>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    );
+  }
+
   return (
     <KeyboardAvoidingView style={{flex: 1, paddingTop: insets.top}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {onBack && (
@@ -25,10 +60,7 @@ function Screen({onBack, footer, children, notice, inline = false}) {
         </TouchableOpacity>
       )}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[a.content, {paddingBottom: Math.max(insets.bottom, 16)}]}>
-        <Logo style={{marginTop: 19}} />
-        <View style={a.body}>{children}</View>
-        {!!notice && <Text accessibilityLiveRegion="polite" style={notice.error ? a.noticeError : a.notice}>{notice.text}</Text>}
-        {!!footer && <View style={[a.footer, inline && a.footerInline]}>{footer}</View>}
+        {content}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -294,6 +326,17 @@ function PhotoStep({onBack, onDone}) {
 
 const a = StyleSheet.create({
   back: {position: 'absolute', left: 16, zIndex: 2},
+  desktopRoot: {flex: 1, flexDirection: 'row', backgroundColor: '#1C0C53'},
+  desktopVisual: {flex: 1, minWidth: 0, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: 64, backgroundColor: '#4210D1'},
+  desktopBrand: {fontSize: 30, fontWeight: '700', color: colors.lime, marginBottom: 52},
+  desktopVisualTitle: {fontSize: 52, lineHeight: 60, fontWeight: '700', color: colors.white},
+  desktopVisualText: {fontSize: 20, color: 'rgba(255,255,255,0.78)', marginTop: 20},
+  desktopOrb: {position: 'absolute', width: 420, height: 420, borderRadius: 210, right: -180, bottom: -110, backgroundColor: 'rgba(220,250,66,0.12)'},
+  desktopOrbSmall: {position: 'absolute', width: 180, height: 180, borderRadius: 90, right: 56, top: 100, backgroundColor: 'rgba(255,79,163,0.2)'},
+  desktopFormArea: {flex: 1, minWidth: 0, justifyContent: 'center', backgroundColor: '#1C0C53'},
+  desktopBack: {left: 24},
+  desktopFormContent: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 24},
+  desktopCard: {width: '100%', maxWidth: 460, minHeight: 812, justifyContent: 'center', padding: 40, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.06)'},
   content: {flexGrow: 1, paddingHorizontal: 20, width: '100%', maxWidth: 520, alignSelf: 'center'},
   body: {marginTop: 33, gap: 40},
   footer: {marginTop: 'auto', paddingTop: 24, gap: 25, alignItems: 'center', width: '100%'},

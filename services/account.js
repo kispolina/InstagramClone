@@ -1,7 +1,7 @@
-import {Platform} from 'react-native';
 import {api, saveTokens, clearTokens, getRefreshToken} from './api';
-const MAX_FILES = 10;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+import {createPost} from './postUpload';
+
+export {createPost};
 
 // Тимчасовий нікнейм: бекенд вимагає username під час реєстрації, а в макеті
 // нікнейм обирається вже після коду. Справжній зберігаємо через updateProfile.
@@ -48,7 +48,12 @@ export async function loadProfile() {
 
 export async function searchUsers(query, limit = 20) {
   const params = new URLSearchParams({query: query.trim(), limit: String(limit)});
-  return (await api(`/users/search?${params.toString()}`)).data ?? [];
+  if (!query.trim()) return [];
+  const data = (await api(`/users/search?${params.toString()}`)).data;
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.users)) return data.users;
+  return [];
 }
 
 export async function loadPublicProfile(username) {
@@ -80,33 +85,6 @@ export async function loadUserPosts(username, cursor = null, limit = 30) {
 // GET /posts/{id}
 export async function getPost(id) {
   return (await api(`/posts/${encodeURIComponent(id)}`)).data;
-}
-
-// POST /posts expects multipart/form-data with caption and repeated files fields.
-export async function createPost(caption, media) {
-  if (!media.length || media.length > MAX_FILES) {
-    throw new Error('Оберіть від 1 до 10 файлів.');
-  }
-  const form = new FormData();
-  if (caption && caption.trim()) form.append('caption', caption.trim());
-  for (let i = 0; i < media.length; i++) {
-    const item = media[i];
-    const video = item.type === 'video';
-    const size = item.file?.size ?? item.fileSize;
-    if (!video && size > MAX_IMAGE_BYTES) {
-      throw new Error('Розмір кожного зображення має бути до 5 МБ.');
-    }
-    const name = item.fileName || `media-${i + 1}.${video ? 'mp4' : 'jpg'}`;
-    const type = item.mimeType || (video ? 'video/mp4' : 'image/jpeg');
-    if (Platform.OS === 'web') {
-      const blob = item.file ?? (await (await fetch(item.uri)).blob());
-      form.append('files', blob, name);
-    } else {
-      form.append('files', {uri: item.uri, name, type});
-    }
-  }
-  // Відео вантажиться довше за звичайний запит
-  return (await api('/posts', {method: 'POST', form, timeoutMs: 180000})).data;
 }
 
 // Спершу просимо сервер анулювати refresh-токен (з короткою очікуваною відповіддю, щоб без мережі

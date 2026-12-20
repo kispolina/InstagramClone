@@ -17,7 +17,7 @@ function loadService(filename, dependencies) {
   loaded.filename = filePath;
   loaded.paths = Module._nodeModulePaths(__dirname);
   const originalRequire = loaded.require.bind(loaded);
-  loaded.require = name => dependencies[name] ?? originalRequire(name);
+  loaded.require = name => dependencies[name] ?? (name === './postUpload' ? {createPost: async () => ({})} : originalRequire(name));
   loaded._compile(code, filePath);
   return loaded.exports;
 }
@@ -57,6 +57,32 @@ test('post update, delete and likes use the backend post routes', async () => {
   assert.deepEqual(calls.shift(), {url: '/posts/post-id/like', options: {method: 'POST'}});
   assert.equal(await social.unlikePost('post-id'), response);
   assert.deepEqual(calls.shift(), {url: '/posts/post-id/like', options: {method: 'DELETE'}});
+  assert.equal(calls.length, 0);
+});
+
+test('saving posts and listing saved posts use the backend routes', async () => {
+  const response = {items: [{id: 'post-id', isSaved: true}], nextCursor: 'next'};
+  const {api, calls} = createApiMock(response);
+  const social = loadService('social.js', {
+    'react-native': {Platform: {OS: 'web'}},
+    './api': {api},
+  });
+
+  assert.equal(await social.savePost('post/id'), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/posts/post%2Fid/save',
+    options: {method: 'POST'},
+  });
+  assert.equal(await social.unsavePost('post-id'), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/posts/post-id/save',
+    options: {method: 'DELETE'},
+  });
+  assert.equal(await social.loadSavedPosts('next +', 5), response);
+  assert.deepEqual(calls.shift(), {
+    url: '/users/me/saved?limit=5&cursor=next+%2B',
+    options: {},
+  });
   assert.equal(calls.length, 0);
 });
 
@@ -151,4 +177,29 @@ test('search and profile reads use the documented user routes', async () => {
     options: {},
   });
   assert.equal(calls.length, 0);
+});
+
+test('user search normalizes array, items and users response shapes', async () => {
+  const calls = [];
+  const responses = [
+    {items: [{id: '1', username: 'items-user'}]},
+    {users: [{id: '2', username: 'users-user'}]},
+  ];
+  const account = loadService('account.js', {
+    'react-native': {Platform: {OS: 'web'}},
+    './api': {
+      api: async (url) => {
+        calls.push(url);
+        return {data: responses.shift()};
+      },
+      saveTokens: async () => {},
+      clearTokens: async () => {},
+      getRefreshToken: () => null,
+    },
+  });
+
+  assert.deepEqual(await account.searchUsers('items'), [{id: '1', username: 'items-user'}]);
+  assert.deepEqual(await account.searchUsers('users'), [{id: '2', username: 'users-user'}]);
+  assert.deepEqual(await account.searchUsers('   '), []);
+  assert.equal(calls.length, 2);
 });

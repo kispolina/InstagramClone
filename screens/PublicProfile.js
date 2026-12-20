@@ -2,8 +2,9 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {colors} from '../theme';
+import {colors, desktopColors} from '../theme';
 import Avatar from '../components/Avatar';
+import {StoryRail} from '../components/Stories';
 import {isVideoMedia} from '../helpers';
 import {loadPublicProfile, loadUserPosts} from '../services/account';
 import {followUser, normalizeFollowStatus, unfollowUser} from '../services/social';
@@ -11,11 +12,14 @@ import UserListScreen from './UserListScreen';
 
 const GAP = 2;
 
-export default function PublicProfile({user: initialUser, currentUsername, version, onBack, onOpenPost, onOpenProfile, onFollowChanged, postPatches = {}}) {
+export default function PublicProfile({user: initialUser, currentUsername, version, onBack, onOpenPost, onOpenProfile, onFollowChanged, stories = [], onCreateStory, onOpenStories, postPatches = {}}) {
   const insets = useSafeAreaInsets();
   const {width: windowWidth} = useWindowDimensions();
-  const width = Math.min(windowWidth, 1000);
-  const cell = Math.floor((width - GAP * 2) / 3);
+  const desktop = windowWidth >= 960;
+  const gridGap = desktop ? 4 : GAP;
+  const width = Math.min(windowWidth, desktop ? 935 : 1000);
+  const gridColumns = desktop ? 4 : 3;
+  const cell = Math.floor((width - gridGap * (gridColumns - 1)) / gridColumns);
   const [user, setUser] = useState(initialUser);
   const [posts, setPosts] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -107,7 +111,7 @@ export default function PublicProfile({user: initialUser, currentUsername, versi
   const canSeePosts = !user?.isPrivate || isMe || followStatus === 'following';
 
   return (
-    <View style={s.root}>
+    <View style={[s.root, desktop && s.rootDesktop]}>
       <View style={[s.header, {paddingTop: insets.top + 8}]}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Назад до пошуку" onPress={onBack} style={s.back}>
           <Ionicons name="chevron-back" size={26} color={colors.white} />
@@ -127,13 +131,23 @@ export default function PublicProfile({user: initialUser, currentUsername, versi
           showsVerticalScrollIndicator={false}
           style={{width: '100%'}}
           contentContainerStyle={{paddingBottom: Math.max(insets.bottom, 16) + 32, width: '100%', maxWidth: 1000, alignSelf: 'center'}}>
-          <View style={s.profileHead}>
-            <Avatar size={86} photo={user?.avatarUrl ?? initialUser.avatarUrl} ring />
+          <View style={[s.profileHead, desktop && s.profileHeadDesktop]}>
+            <Avatar size={desktop ? 152 : 86} photo={user?.avatarUrl ?? initialUser.avatarUrl} ring={!desktop} />
             <View style={s.userInfo}>
               <Text style={s.displayName}>{user?.displayName || initialUser.displayName || user?.username}</Text>
               <Text style={s.username}>@{user?.username || initialUser.username}</Text>
             </View>
           </View>
+          {isMe && (
+            <StoryRail
+              stories={stories}
+              photo={user?.avatarUrl ?? initialUser.avatarUrl}
+              onCreate={onCreateStory}
+              onOpen={onOpenStories}
+              dark
+              compact={desktop}
+            />
+          )}
           <View style={s.stats}>
             <View style={s.stat}><Text style={s.statValue}>{user?.postsCount ?? '—'}</Text><Text style={s.statLabel}>Дописи</Text></View>
             <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled: !canSeePosts}} disabled={!canSeePosts} onPress={() => setListKind('followers')} style={[s.stat, !canSeePosts && s.disabledStat]}>
@@ -169,7 +183,7 @@ export default function PublicProfile({user: initialUser, currentUsername, versi
               ) : posts.length === 0 ? (
                 <Text style={s.empty}>Дописів ще немає.</Text>
               ) : (
-                <View style={s.grid}>
+                <View style={[s.grid, {gap: gridGap}]}>
                   {posts.map(post => {
                     const media = post.media ?? [];
                     const first = media[0]?.url;
@@ -182,7 +196,13 @@ export default function PublicProfile({user: initialUser, currentUsername, versi
                         onPress={() => onOpenPost?.({...post, ...postPatches[post.id]})}
                         style={[s.gridItem, {width: cell, height: cell}]}>
                         {first && !video && <Image source={{uri: first}} style={s.fill} resizeMode="cover" />}
-                        {video && <View style={[s.fill, s.video]}><Ionicons name="play" size={26} color={colors.white} /></View>}
+                        {video && (
+                          <View style={[s.fill, s.video]}>
+                            {first ? <Image source={{uri: first}} style={s.fill} resizeMode="cover" /> : null}
+                            <View style={s.videoShade} />
+                            <Ionicons name="play" size={28} color={colors.white} />
+                          </View>
+                        )}
                         {media.length > 1 && <Ionicons name="copy-outline" size={16} color={colors.white} style={s.multi} />}
                       </TouchableOpacity>
                     );
@@ -210,10 +230,12 @@ export default function PublicProfile({user: initialUser, currentUsername, versi
 
 const s = StyleSheet.create({
   root: {...StyleSheet.absoluteFillObject, backgroundColor: colors.purple, zIndex: 15, elevation: 15},
+  rootDesktop: {backgroundColor: desktopColors.background},
   header: {height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16},
   back: {width: 36, height: 36, alignItems: 'center', justifyContent: 'center'},
   title: {flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: colors.white},
   profileHead: {flexDirection: 'row', alignItems: 'center', gap: 20, paddingHorizontal: 20, paddingTop: 16},
+  profileHeadDesktop: {gap: 76, paddingHorizontal: 38, paddingTop: 24},
   userInfo: {flex: 1, gap: 4},
   displayName: {fontSize: 17, fontWeight: '700', color: colors.white},
   username: {fontSize: 13, color: 'rgba(255,255,255,0.75)'},
@@ -231,9 +253,10 @@ const s = StyleSheet.create({
   postsTitle: {fontSize: 15, fontWeight: '700', color: colors.white, paddingHorizontal: 20, marginTop: 24, marginBottom: 8},
   private: {fontSize: 14, color: colors.white, textAlign: 'center', paddingHorizontal: 24, paddingTop: 32},
   grid: {flexDirection: 'row', flexWrap: 'wrap', gap: GAP},
-  gridItem: {backgroundColor: 'rgba(255,255,255,0.12)'},
+  gridItem: {backgroundColor: '#17121F', overflow: 'hidden'},
   fill: {...StyleSheet.absoluteFillObject},
   video: {alignItems: 'center', justifyContent: 'center', backgroundColor: '#222'},
+  videoShade: {...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.18)'},
   multi: {position: 'absolute', top: 6, right: 6},
   state: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16, paddingHorizontal: 24},
   error: {fontSize: 14, color: colors.white, textAlign: 'center', paddingHorizontal: 20, paddingTop: 24},
